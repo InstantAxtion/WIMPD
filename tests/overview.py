@@ -21,7 +21,7 @@ def check(page):
     page.goto(ORIGIN + "index.html")
     page.evaluate("""() => {
         const bill=(name,start,day,icon,color,frequency,paid=[])=>({
-            ...createDraft(),id:icon,cents:6500,name,start,day,icon,color,frequency,paid,enabled:true})
+            ...createDraft(),id:icon,cents:6500,name,start,day,icon,color,frequency,paid,enabled:true,alerts:[7,3,0]})
         persist([
             bill('Insurance','2026-09',10,'shield',colors[3],'yearly',['2026-09']),
             bill('Rent','2027-01',1,'home',colors[0],'monthly'),

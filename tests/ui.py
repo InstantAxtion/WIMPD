@@ -23,6 +23,9 @@ def check(page):
     def save():
         page.locator("footer .primary").click()
 
+    def selected_reminders():
+        return page.locator('.chips [aria-pressed="true"]').all_inner_texts()
+
     full_name = "When Is My Next Payment Due?"
     assert page.locator("header").get_by_text(full_name, exact=True).is_visible()
     assert page.get_by_text("No payments yet").is_visible()
@@ -39,6 +42,12 @@ def check(page):
         click("day:" + str(day))
         if i == 1:
             click("switch")
+            assert selected_reminders() == ["3 days before"]
+            click("lead:7")
+            click("lead:0")
+            click("lead:3")
+            assert selected_reminders() == ["7 days before", "On due date"]
+            click("lead:3")
             click("custom")
             page.fill("#offset", "14")
             click("addLead")
@@ -67,6 +76,7 @@ def check(page):
     assert page.get_by_text("14 days before").is_visible()
     page.locator(".item").first.click()
     click("edit")
+    assert selected_reminders() == ["14 days before", "7 days before", "3 days before", "On due date"]
     page.fill("#name", 'Tuition <auto>')
     save()
     page.get_by_text("Tuition <auto>", exact=True).click()
@@ -86,6 +96,7 @@ def check(page):
     page.select_option("#frequency", "biweekly")
     page.fill("#firstDate", "2026-01-01")
     click("switch")
+    assert selected_reminders() == ["3 days before"]
     save()
     page.reload()
     bills = page.locator(".item").filter(has_text="Fortnight")
@@ -103,7 +114,8 @@ def check(page):
     assert bills.count() == 2 and "Feb 12" in bills.first.inner_text()
     click("today")
     click("reminders")
-    assert "Jan 22" in bills.first.inner_text()  # 7 days before Jan 29, skipping Jan 15
+    assert bills.count() == 1
+    assert "Jan 26" in bills.first.inner_text()  # 3 days before Jan 29, skipping Jan 15
     click("back")
     click("add")
     page.fill("#name", "W"*60)

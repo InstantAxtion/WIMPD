@@ -146,7 +146,7 @@ function updateBanner(){
   return tag?btn('download','Download update','Download WIMPD '+escapeText(tag)+icon('right',19),'notice update'):''
 }
 function settings(){
-  const version=native?native.version():'1.2.0'
+  const version=native?native.version():'1.2.1'
   sheet('Settings',`<section class="preferences">
     <h3>Reminder sound</h3>
     <p>Listen to WIMPD’s ding or choose another sound in Android.</p>
@@ -324,7 +324,7 @@ function createDraft(){
   const id=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('')
   const start=!calendar || month<current()?current():month
   return {id,name:'',cents:0,day:selected||new Date().getDate(),start,
-    icon:'wallet',color:colors[payments.length%colors.length],paid:[],enabled:false,alerts:[7,3,0],time:'09:00'}
+    icon:'wallet',color:colors[payments.length%colors.length],paid:[],enabled:false,alerts:[3],time:'09:00'}
 }
 function editor(p){
   close()

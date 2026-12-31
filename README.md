@@ -10,7 +10,7 @@
 - **Monthly** uses a day of the month and moves to the last day of shorter months. Existing payments keep this schedule.
 - **Every 2 weeks** repeats every 14 calendar days from the first due date. Each payment has its own reminders and paid status, even in months with three payments.
 - **Yearly** repeats on the same month and day. February 29 moves to February 28 in non-leap years.
-- Turn on **Reminders** to select multiple alerts. By default, reminders are set for 7 days before, 3 days before and the due date. Custom lead times can be 1–90 days. Choose a local time and allow Android notifications. The bell shows upcoming reminders.
+- Turn on **Reminders** to select multiple alerts. Only **3 days before** is preselected for new payments. Tap any option to add or remove it. Custom lead times can be 1–90 days. Choose a local time and allow Android notifications. The bell shows upcoming reminders.
 - Tap a bill to edit it, delete it or mark that occurrence paid. Marking it paid skips remaining reminders for that occurrence. WIMPD never moves money. Editing a bill updates its recurring details across months.
 - **To pay** lists the earliest unpaid occurrence of every bill across all months, ordered by due date. Overdue bills come first. After you mark a bill paid, its next unpaid date takes its place in the list. **Paid** shows your payment history by due date, most recent first.
 - Tap the calendar icon to browse individual months and see every occurrence. Tap the list icon to return to all dates.
