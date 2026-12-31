@@ -3,6 +3,7 @@ package com.instantaxtion.wimpd;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Insets;
 import android.os.*;
 import android.provider.Settings;
@@ -10,6 +11,7 @@ import android.webkit.*;
 import android.widget.FrameLayout;
 import org.json.*;
 import java.io.*;
+import java.time.LocalDate;
 
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net/";
@@ -17,6 +19,10 @@ public final class MainActivity extends Activity {
     private Updates updates;
     private boolean checking;
     private boolean manualCheck;
+    private static final int EXPORT_PDF = 31, OPEN_PDF = 32;
+    private boolean choosingFile, pageLoaded;
+    private String pendingResult;
+    private volatile BackupData candidate;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener inboxListener =
             (prefs, key) -> {
                 if (ReminderReceiver.INBOX.equals(key)) {
@@ -73,10 +79,74 @@ public final class MainActivity extends Activity {
                 }
             }
             @Override public void onPageFinished(WebView v, String url) {
+                pageLoaded = true;
+                if (pendingResult != null) {
+                    v.evaluateJavascript(pendingResult, null);
+                    pendingResult = null;
+                }
                 openPayment();
             }
         });
         web.loadUrl(ORIGIN + "index.html");
+    }
+
+    private void choosePdf(int request) {
+        if (choosingFile) return;
+        choosingFile = true;
+        candidate = null;
+        Intent intent = new Intent(request == EXPORT_PDF ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf");
+        if (request == EXPORT_PDF) intent.putExtra(Intent.EXTRA_TITLE, "WIMPD-" + LocalDate.now() + ".pdf");
+        try {
+            startActivityForResult(intent, request);
+        } catch (android.content.ActivityNotFoundException | SecurityException error) {
+            backupResult("unavailable", null);
+        }
+    }
+
+    private void backupResult(String status, BackupData data) {
+        if (isDestroyed()) return;
+        choosingFile = false;
+        candidate = data;
+        String counts = data == null ? "" : "," + data.saved + "," + data.payments.length()
+                + "," + data.paidCount + "," + data.reminders + "," + data.inbox.length();
+        String script = "backupResult(" + JSONObject.quote(status) + counts + ")";
+        if (pageLoaded) web.evaluateJavascript(script, null);
+        else pendingResult = script;
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent intent) {
+        super.onActivityResult(request, result, intent);
+        if (request != EXPORT_PDF && request != OPEN_PDF) return;
+        Uri uri = intent == null ? null : intent.getData();
+        if (result != RESULT_OK || uri == null) {
+            backupResult("cancel", null);
+            return;
+        }
+        choosingFile = true;
+        new Thread(() -> {
+            try {
+                if (!"content".equals(uri.getScheme())) throw new IOException();
+                if (request == EXPORT_PDF) {
+                    BackupData snapshot = BackupData.capture(this);
+                    try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                        if (out == null) throw new IOException();
+                        BackupReport.write(snapshot, out);
+                    }
+                    runOnUiThread(() -> backupResult("saved", null));
+                } else {
+                    BackupData data;
+                    try (InputStream in = getContentResolver().openInputStream(uri)) {
+                        if (in == null) throw new IOException();
+                        data = new BackupData(BackupFile.read(in));
+                        if (data.payments.length() == 0) throw new IOException();
+                    }
+                    runOnUiThread(() -> backupResult("preview", data));
+                }
+            } catch (IOException | JSONException | RuntimeException | StackOverflowError invalid) {
+                runOnUiThread(() -> backupResult(request == EXPORT_PDF ? "writeError" : "readError", null));
+            }
+        }, "WimpdBackup").start();
     }
 
     private void checkUpdates(boolean manual) {
@@ -103,6 +173,14 @@ public final class MainActivity extends Activity {
     }
 
     private final class Payments {
+        @JavascriptInterface public void exportPdf() { runOnUiThread(() -> choosePdf(EXPORT_PDF)); }
+        @JavascriptInterface public void openPdf() { runOnUiThread(() -> choosePdf(OPEN_PDF)); }
+        @JavascriptInterface public void discardBackup() { candidate = null; }
+        @JavascriptInterface public boolean restoreBackup() {
+            BackupData selected = candidate;
+            candidate = null;
+            return selected != null && selected.restore(MainActivity.this);
+        }
         @JavascriptInterface public String available() { return updates.available(); }
         @JavascriptInterface public String version() { return updates.installed; }
         @JavascriptInterface public void check() { runOnUiThread(() -> checkUpdates(true)); }

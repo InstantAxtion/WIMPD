@@ -3,8 +3,15 @@ const $ = s => document.querySelector(s)
 const native = window.Wimpd
 const fullName = 'When Is My Next Payment Due?'
 const page = $('#page'), overlay = $('#overlay')
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const escapeText = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
-const colors = ['#b69aff','#72afff','#6ee2d1','#8bd982','#f7ce70','#ff9e6a','#ff808b','#fa93cf']
+const palette = {
+  Violet:'#b69aff', Blue:'#72afff', Teal:'#6ee2d1', Green:'#8bd982',
+  Gold:'#f7ce70', Orange:'#ff9e6a', Coral:'#ff808b', Pink:'#fa93cf',
+  Indigo:'#8985ff', Cyan:'#43d5ff', Emerald:'#32ce8c', Lime:'#c3ec53',
+  Lemon:'#fff375', Copper:'#d4966e', Raspberry:'#ff5386', Silver:'#c3cfdf'
+}
+const colors = Object.values(palette)
 const paths = {
   wallet:'M20 8H5a2 2 0 0 1 0-4h13v4M3 6v12a2 2 0 0 0 2 2h15V8m0 4h-5a2 2 0 1 0 0 4h5',
   home:'M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z',
@@ -25,10 +32,12 @@ const paths = {
   plus:'M12 5v14M5 12h14', close:'M6 6l12 12M6 18 18 6', check:'M4 12l5 5L20 6',
   bell:'M5 10a7 7 0 0 1 14 0c0 6 3 6 2 7H3c-1-1 2-1 2-7Zm5 10a2.5 2.5 0 0 0 4 0',
   calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM8 3v4m8-4v4M3 11h18m-13 4h.1m4 0h.1m4 0h.1',
-  left:'M15 6l-6 6 6 6',right:'M9 6l6 6-6 6',down:'M6 9l6 6 6-6',
+  right:'M9 6l6 6-6 6',down:'M6 9l6 6 6-6',
   back:'M20 12H4m7-7-7 7 7 7', list:'M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1',
   edit:'M3 21l1-5L17 3q1-1 2 0l2 2q1 1 0 2L8 20Zm11-15 4 4',
   settings:'M3 6h5m4 0h9M3 18h9m4 0h5M10 3a3 3 0 1 0 .01 0M14 15a3 3 0 1 0 .01 0',
+  exportPdf:'M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4',
+  restore:'M3 5v6h6M3 11a9 9 0 1 1 2 7M12 7v5l3 2',
   trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7'
 }
 const icon = (name,size=22) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`
@@ -88,6 +97,7 @@ function persist(next) {
   }catch(e){toast('Couldn’t save. Check your device storage.');return false}
 }
 function close(){
+  if(native && $('[data-action=applyBackup]'))native.discardBackup()
   overlay.hidden=true; overlay.innerHTML=''
   document.body.style.overflow=''
   page.removeAttribute('aria-hidden')
@@ -130,14 +140,16 @@ function empty(title,hint){
 function warning(){
   return allowed()?'':btn('enable','Enable notifications','Notifications are off. Tap to enable.'+icon('right',18),'notice')
 }
-function monthGrid(list){
+function monthGrid(list,m=month){
   let html=`<div class="week">${['Su','Mo','Tu','We','Th','Fr','Sa'].map(s=>'<small>'+s+'</small>').join('')}`
-  html+='<span></span>'.repeat(date(month).getDay())
-  for(let d=1;d<=days(month);d++){
+  html+='<span></span>'.repeat(date(m).getDay())
+  const label=fmt(date(m),{month:'short'})
+  const last=days(m), today=m===current()?new Date().getDate():0
+  for(let d=1;d<=last;d++){
     const here=list.filter(row=>row.when.getDate()===d)
     const dots=here.slice(0,4).map(({p})=>`<i style="background:${p.color}"></i>`).join('')
-    const today=month===current() && d===new Date().getDate()
-    html+=btn('select:'+d,fmt(date(month,d))+', '+here.length+' payments',d+'<span class="bubbles center">'+dots+'</span>',selected===d?'selected':today?'current':'')
+    const state=m===month && selected===d?'selected':today===d?'current':''
+    html+=btn('select:'+d,label+' '+d+', '+here.length+' payments',d+'<span class="bubbles center">'+dots+'</span>',state)
   }
   return html+'</div>'
 }
@@ -145,20 +157,69 @@ function updateBanner(){
   const tag=native?native.available():''
   return tag?btn('download','Download update','Download WIMPD '+escapeText(tag)+icon('right',19),'notice update'):''
 }
+let backupBusy=false
 function settings(){
-  const version=native?native.version():'1.2.1'
+  const version=native?native.version():'1.3.0'
   sheet('Settings',`<section class="preferences">
+    <h3>PDF backup</h3>
+    <p>Save your payments, history and reminders in one PDF. Keep the original to restore after reinstalling. Anyone with the file can read it.</p>
+    <div class="backup-actions">
+    ${btn('exportPdf','Export backup PDF',icon('exportPdf',19)+'Export backup PDF','secondary')}
+    ${btn('openPdf','Restore from PDF',icon('restore',19)+'Restore from PDF','secondary')}</div>
+    <p id="backup-feedback" role="status"></p>
     <h3>Reminder sound</h3>
     <p>Listen to WIMPD’s ding or choose another sound in Android.</p>
     ${btn('preview','Preview ding','Preview ding','secondary')}
     ${btn('soundSettings','Android notification settings','Android notification settings','link')}
     <h3>WIMPD ${escapeText(version)}</h3>
     <p class="full-name">${fullName}</p>
-    <p>WIMPD checks GitHub for updates when you open the app, up to once every 12 hours. Your payments stay on this device.</p>
+    <p>WIMPD checks GitHub for updates when you open the app, up to once every 12 hours. No payment data is sent to GitHub.</p>
     <div id="release">${updateBanner()}</div>
     ${btn('check','Check for updates','Check for updates','secondary')}
     <p id="feedback" role="status"></p>
     </section>`)
+  backupControls()
+}
+function backupControls(message=''){
+  if(!$('#backup-feedback'))return
+  $('[data-action=exportPdf]').disabled=backupBusy||!payments.length
+  $('[data-action=openPdf]').disabled=backupBusy
+  $('#backup-feedback').textContent=message||(backupBusy?'Waiting for the PDF…':!payments.length?'Add a payment to create a backup.':'')
+}
+function backupResult(status,saved,count,paidCount,reminders,inbox){
+  backupBusy=false
+  if(status==='preview'){
+    const date=new Date(saved).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'})
+    const confirm=payments.length?'Replace and restore':'Restore backup'
+    const line=(key,value)=>`<div class="between"><span class="muted">${key}</span><strong>${value}</strong></div>`
+    sheet('Restore backup?',`<p>Saved ${date}</p>
+      <div class="details">${line('Payments',count)}${line('Marked paid',paidCount)}
+      ${line('With reminders',reminders)}${line('Received reminders',inbox)}</div>
+      ${payments.length?'<p class="restore-warning">Restoring replaces all '+payments.length+' current payment'+(payments.length===1?'':'s')+', paid history and reminders on this phone. This can’t be undone.</p>':'<p>Restore these payments and their history to this phone.</p>'}
+      <div class="backup-actions">${btn('applyBackup',confirm,confirm,'primary')}
+      ${btn('close','Cancel','Cancel','secondary')}</div>`)
+    return
+  }
+  const message={
+    saved:'PDF saved. Use this original file to restore your payments.',
+    readError:'Couldn’t read the backup. Choose an original WIMPD PDF. Nothing was changed.',
+    writeError:'Couldn’t save the backup. Check your storage and try again.',
+    unavailable:'Android couldn’t open the file picker.'
+  }[status]
+  backupControls(message)
+  if(message && !$('#backup-feedback'))toast(message)
+}
+function applyBackup(){
+  if(!native.restoreBackup()){
+    close()
+    toast('Couldn’t restore. Check storage and try again.')
+    return
+  }
+  payments=JSON.parse(native.read())
+  calendar=showPaid=false
+  home(true)
+  toast('Backup restored')
+  if(payments.some(p=>p.enabled) && !allowed())native.ask()
 }
 function updateResult(ok,manual){
   if($('#release'))$('#release').innerHTML=updateBanner()
@@ -180,11 +241,11 @@ function nextUnpaid(p){
     }
   }
 }
-function paymentLists(){
+function paymentLists(m=month){
   const toPay=[], history=[]
   for(const p of payments){
     if(calendar){
-      for(const key of occurrences(p,month)){
+      for(const key of occurrences(p,m)){
         const rows=paid(p,key)?history:toPay
         rows.push({p,key,when:due(p,key)})
       }
@@ -205,9 +266,8 @@ function scheduleHeading(){
     <div class="label">${icon('calendar',16)}${showPaid?'Latest due first':'Soonest due first'}</div>`
   return `<div class="label">${icon('calendar',16)} Payment schedule</div>
     <h1>${fmt(date(month),{month:'long'})} <span>${month.slice(0,4)}</span></h1>
-    <div class="row arrows">
-    ${btn('prev','Previous month',icon('left',20))}${btn('next','Next month',icon('right',20))}
-    ${month!==current()?btn('today','This month','Today','today'):''}</div>`
+    <div class="month-tools">
+    ${month===current()?'Swipe to change month':btn('today','This month','Today','today')}</div>`
 }
 function home(reset=false){
   close();page.classList.remove('full');screen='home';draft=detail=null
@@ -229,6 +289,7 @@ function home(reset=false){
     <p class="full-name">${fullName}</p>
     </header>
     <div id="banner">${updateBanner()}</div>
+    ${calendar?'<div class="calendar">':''}
     <section class="hero${calendar?'':' overview'}">${$('#art').innerHTML}${scheduleHeading()}</section>
     <div class="tabs row">
       ${btn('pending','To pay','To pay<span class="count">'+toPay.length+'</span>',!showPaid?'active':'')}
@@ -236,11 +297,13 @@ function home(reset=false){
       ${btn('view',calendar?'List view':'Calendar view',icon(calendar?'list':'calendar'),'view'+(calendar?' active':''))}
     </div>
     ${payments.some(p=>p.enabled)?warning():''}
-    ${calendar?monthGrid(visible):''}
+    ${calendar?`<div class="month-window" role="group" aria-label="${monthLabel(month)}">
+      <div class="month-track">${monthGrid(visible)}</div></div></div>`:''}
     ${selected?'<div class="between dateheading"><h2>'+fmt(date(month,selected))+'</h2>'+btn('select:0','All dates','All dates','link')+'</div>':''}
     ${rows.map(({p,key})=>item(p,key)).join('')||missing}
     <footer>${btn('add','Add payment',icon('plus',23)+'Add payment','primary')}</footer>`
   refreshBell()
+  if(calendar)bindMonthSwipe()
   $('#curves').innerHTML=Array.from({length:29},(_,i)=>`<path d="M${60+i*5} 190 Q${255+i*2} ${143-i*3} 390 ${78-i*5}"/>`).join('')
   if(reset) page.scrollTo(0,0)
 }
@@ -358,7 +421,9 @@ function editor(p){
       <label class="field"><span>First due date</span><input id="firstDate" type="date" min="1900-01-01" max="2199-12-31"></label>
     </div>
     <small id="scheduleHint" class="hint"></small>
-    <div class="box"><span class="caption">Payment color</span><div class="colors"></div></div>
+    <div class="box"><div class="between color-caption"><span id="color-label">Payment color</span>
+      <span id="color-name"></span></div>
+      <div class="colors" role="group" aria-labelledby="color-label"></div></div>
     <div class="between divider"><div class="row">${icon('bell',21)}<h2 style="font-size:18px">Reminders</h2></div>
       <button type="button" role="switch" aria-label="Reminders" class="switch" data-action="switch" aria-checked="${d.enabled}"></button></div>
     <div id="options" hidden>
@@ -383,6 +448,9 @@ function editor(p){
     d.day=+e.target.value.slice(8)
     updateDay()
   }
+  const strip=$('.colors')
+  strip.innerHTML=Object.entries(palette).map(([name,color],i)=>
+    `<button type="button" aria-label="${name}" data-action="color:${i}" style="--color:${color}">${icon('check',18)}</button>`).join('')
   updateColor()
   updateDay()
   updateAlerts()
@@ -415,9 +483,20 @@ function updateDay(){
   $('#scheduleHint').textContent=[hint,detail?'Edits apply to the entire schedule.':''].filter(Boolean).join(' ')
   $('#scheduleHint').hidden=!$('#scheduleHint').textContent
 }
+function revealColor(){
+  const strip=$('.colors'), choice=$('.colors [aria-pressed=true]')
+  if(choice){
+    const x=choice.offsetLeft-strip.scrollLeft
+    if(x< -1 || x+choice.offsetWidth>strip.clientWidth+1){
+      strip.scrollLeft=choice.offsetLeft-(strip.clientWidth-choice.offsetWidth)/2
+    }
+  }
+}
 function updateColor(){
-  const names=['Violet','Blue','Teal','Green','Gold','Orange','Coral','Pink']
-  $('.colors').innerHTML=colors.map((c,i)=>`<button type="button" aria-label="${names[i]}" aria-pressed="${draft.color===c}" data-action="color:${i}" style="--color:${c}" class="${draft.color===c?'chosen':''}">${draft.color===c?icon('check',18):''}</button>`).join('')
+  const index=colors.indexOf(draft.color)
+  $('#color-name').textContent=Object.keys(palette)[index]||''
+  document.querySelectorAll('.colors button').forEach((b,i)=>b.setAttribute('aria-pressed',i===index))
+  revealColor()
   $('.pick').innerHTML=symbol(draft)
 }
 function updateAlerts(){
@@ -463,10 +542,78 @@ function save(){
   home(true);toast(change?'Changes saved':'Payment added')
   if(ask)native.ask()
 }
+const validMonth = m => m>='1900-01' && m<='2199-12'
 function changeMonth(m){
-  if(m<'1900-01'||m>'2199-12')return
+  if(!validMonth(m))return
   month=m;selected=0
-  home(true)
+  home()
+}
+function bindMonthSwipe(){
+  const area=$('.calendar'), track=$('.month-track')
+  let drag
+  area.onpointerdown=e=>{
+    if(!e.isPrimary || e.button!==0)return
+    for(const animation of track.getAnimations())animation.cancel()
+    track.querySelector('.neighbor')?.remove()
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,width:track.clientWidth,height:track.clientHeight,dx:0}
+  }
+  area.onpointermove=e=>{
+    if(!drag || drag.id!==e.pointerId)return
+    const dx=e.clientX-drag.x, dy=e.clientY-drag.y
+    if(!drag.active){
+      if(Math.max(Math.abs(dx),Math.abs(dy))<9)return
+      if(Math.abs(dx)<Math.abs(dy)*1.4){drag=null;return}
+      // Capture only horizontal drags. Taps still go to dates and vertical scrolling stays native.
+      area.setPointerCapture(e.pointerId)
+      drag.active=true
+    }
+    const direction=dx<0?1:-1
+    const target=shift(month,direction)
+    drag.dx=validMonth(target)?Math.sign(dx)*Math.min(Math.abs(dx),drag.width):dx*.12
+    if(reducedMotion.matches)return
+    if(drag.target!==target){
+      drag.target=target
+      track.querySelector('.neighbor')?.remove()
+      if(validMonth(target)){
+        const {toPay,history}=paymentLists(target)
+        track.insertAdjacentHTML('beforeend',monthGrid(showPaid?history:toPay,target))
+        placeNeighbor(track.lastElementChild,direction)
+      }
+    }
+    track.style.transform=`translateX(${drag.dx}px)`
+  }
+  function placeNeighbor(grid,direction){
+    grid.classList.add('neighbor')
+    grid.setAttribute('aria-hidden','true')
+    grid.inert=true
+    grid.style.left=direction*100+'%'
+  }
+  area.onpointerup=area.onpointercancel=e=>{
+    if(!drag || drag.id!==e.pointerId)return
+    const {dx,width,height,time,active}=drag
+    drag=null
+    if(!active)return
+    const direction=dx<0?1:-1, target=shift(month,direction)
+    const threshold=e.timeStamp-time<220?32:Math.min(68,width*.2)
+    const commit=e.type==='pointerup' && validMonth(target) && Math.abs(dx)>=threshold
+    if(commit)changeMonth(target)
+    if(reducedMotion.matches)return
+    const next=$('.month-track')
+    if(commit){
+      const old=track.firstElementChild
+      placeNeighbor(old,-direction)
+      next.appendChild(old)
+    }
+    next.style.transform=''
+    const start=commit?dx+direction*width:dx
+    // Settle months with different week counts without jumping the bill list.
+    const neighbor=next.querySelector('.neighbor')
+    const animation=next.animate([
+      {transform:`translateX(${start}px)`,height:height+'px'},
+      {transform:'translateX(0)',height:next.clientHeight+'px'}
+    ],{duration:180,easing:'ease-out'})
+    animation.onfinish=()=>neighbor?.remove()
+  }
 }
 function goBack(){
   if(!overlay.hidden) close()
@@ -502,14 +649,19 @@ document.addEventListener('click',e=>{
   const [action,value,m]=target.dataset.action.split(':')
   const n=Number(value)
   switch(action){
-    case 'prev':changeMonth(shift(month,-1));break
-    case 'next':changeMonth(shift(month,1));break
     case 'today':changeMonth(current());break
     case 'paid':case 'pending':showPaid=action==='paid';selected=0;home();break
     case 'view':calendar=!calendar;selected=0;home(true);break
     case 'select':selected=selected===n?0:n;home();break
     case 'add':editor(null);break
     case 'settings':settings();break
+    case 'exportPdf':case 'openPdf':
+      if(!native){backupControls('Open WIMPD on Android to use PDF backups.');break}
+      backupBusy=true
+      backupControls()
+      if(action==='exportPdf')native.exportPdf();else native.openPdf()
+      break
+    case 'applyBackup':applyBackup();break
     case 'preview':if(native)native.preview();break
     case 'soundSettings':if(native)native.soundSettings();break
     case 'download':if(native)native.download();break
@@ -568,7 +720,13 @@ document.addEventListener('click',e=>{
     case 'back':goBack();break
   }
 })
-document.addEventListener('keydown',e=>{if(e.key==='Escape')goBack()})
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape')goBack()
+  if(screen==='home' && calendar && overlay.hidden && ['ArrowLeft','ArrowRight'].includes(e.key)){
+    e.preventDefault()
+    changeMonth(shift(month,e.key==='ArrowLeft'?-1:1))
+  }
+})
 function fitAmount(){
   const amount=$('.sheet .money')
   if(!amount)return
@@ -590,6 +748,7 @@ function adjustLayout(){
     row.classList.toggle('wide',large || row.querySelector('.price').firstChild.textContent.length>10)
   }
   fitAmount()
+  if(screen==='edit')revealColor()
   if(document.activeElement.tagName==='INPUT')document.activeElement.scrollIntoView({block:'center'})
 }
 window.addEventListener('resize',adjustLayout)

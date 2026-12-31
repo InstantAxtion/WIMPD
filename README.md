@@ -2,21 +2,29 @@
 
 **When Is My Next Payment Due?** A recurring payment tracker for Android 8.0 and newer. It works offline and stores payment details on the device. The APK requires an up-to-date Android System WebView.
 
-[Download the latest WIMPD.apk](https://github.com/InstantAxtion/WIMPD/raw/refs/heads/main/downloads/WIMPD.apk). If the repository is private, this link requires GitHub access. Android may ask you to allow installation from your browser. For updates, install the APK over the previous version. Uninstalling the app or clearing its storage deletes all payment data.
+[Download the latest WIMPD.apk](https://github.com/InstantAxtion/WIMPD/raw/refs/heads/main/downloads/WIMPD.apk). Android may ask you to allow installation from your browser. For updates, install the APK over the previous version. Uninstalling the app or clearing its storage deletes the on-device records.
 
 ## Tracking bills
 
-- Choose **Add payment**, enter a name and amount per payment in USD, then choose a schedule, color and icon.
+- Choose **Add payment**, enter a name and amount per payment in USD, then choose a schedule, color and icon. Swipe the color row to browse 16 colors. Tap a color to select it.
 - **Monthly** uses a day of the month and moves to the last day of shorter months. Existing payments keep this schedule.
 - **Every 2 weeks** repeats every 14 calendar days from the first due date. Each payment has its own reminders and paid status, even in months with three payments.
 - **Yearly** repeats on the same month and day. February 29 moves to February 28 in non-leap years.
 - Turn on **Reminders** to select multiple alerts. Only **3 days before** is preselected for new payments. Tap any option to add or remove it. Custom lead times can be 1–90 days. Choose a local time and allow Android notifications. The bell shows upcoming reminders.
-- Tap a bill to edit it, delete it or mark that occurrence paid. Marking it paid skips remaining reminders for that occurrence. WIMPD never moves money. Editing a bill updates its recurring details across months.
+- Tap a bill to edit it, delete it or mark that occurrence paid. Marking it paid skips remaining reminders for that occurrence. To undo this, open **Paid**, tap the bill and choose **Mark unpaid**. WIMPD never moves money. Editing a bill updates its recurring details across months.
 - **To pay** lists the earliest unpaid occurrence of every bill across all months, ordered by due date. Overdue bills come first. After you mark a bill paid, its next unpaid date takes its place in the list. **Paid** shows your payment history by due date, most recent first.
-- Tap the calendar icon to browse individual months and see every occurrence. Tap the list icon to return to all dates.
+- Tap the calendar icon to see every occurrence in a month. Swipe left on the dates or month heading for the next month, or right for the previous month. Tap **Today** to return to this month, or the list icon to return to all dates.
 - A red dot on the bell indicates unread reminders that Android has posted. Tap the bell to read them together, or tap one Android notification to read just that reminder. **Received** keeps the most recent 100 reminders on this phone. **Upcoming** shows scheduled alerts and never triggers the dot by itself.
 
 Android can delay notifications during power saving. Alerts use local wall time, reschedule on boot, time changes and app updates, and catch up within the same day. If you force-stop WIMPD, open it again to restore reminders. Notification details may be visible according to your device settings.
+
+## Back up and restore
+
+Use **Settings → Export backup PDF** and save the file in Documents or another location you control outside WIMPD. Open the PDF to read the payment schedule, paid history and reminder inbox. The same file stores the payment amounts, icons, colors, schedules, paid dates and reminder settings for restore.
+
+The PDF is **unencrypted**. Anyone with a copy can read the records. Keep the original file private. Printing, editing or re-saving it in a PDF viewer can remove the backup data. This is a snapshot, so export a new copy after changes.
+
+After reinstalling WIMPD, choose **Settings → Restore from PDF** and pick the original file. Review the date and counts before confirming. A restore replaces the records on this phone. WIMPD checks the embedded backup for damage and reschedules reminders. Android notification permissions and system sound preferences may need to be set again.
 
 ## Sound and updates
 

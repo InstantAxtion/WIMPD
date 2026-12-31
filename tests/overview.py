@@ -1,7 +1,7 @@
 """All-date list and notification UI tests with a local Android bridge stand-in."""
 from shutil import which
 from playwright.sync_api import sync_playwright
-from ui import ASSETS, ORIGIN
+from ui import ASSETS, ORIGIN, swipe
 
 
 def check(page):
@@ -13,7 +13,11 @@ def check(page):
     page.clock.set_fixed_time("2026-12-30T12:00:00Z")
     page.add_init_script("""window.Wimpd={
         read:()=>localStorage.bills||'[]', save:s=>{localStorage.bills=s;return true},
-        available:()=>'', allowed:()=>true,
+        available:()=>'', allowed:()=>true, version:()=>'test',
+        exportPdf:()=>{localStorage.copy=localStorage.bills;backupResult('saved')},
+        openPdf:()=>{window.pending=localStorage.copy;backupResult('preview',Date.now(),5,2,5,0)},
+        discardBackup:()=>{window.pending=null},
+        restoreBackup:()=>{localStorage.bills=window.pending;return true},
         alerts:()=>localStorage.inbox||'[]',
         readAlerts:()=>{localStorage.inbox=JSON.stringify(
             JSON.parse(localStorage.inbox).map(e=>({...e,unread:false})))}
@@ -44,7 +48,7 @@ def check(page):
     assert page.get_by_text("Due Sep 10, 2027").is_visible()
     assert page.locator(".unread").count() == 0
     click("view")
-    click("next")
+    swipe(page, ".week")
     assert "Insurance" not in names()
     click("view")
     assert names() == expected
@@ -57,6 +61,24 @@ def check(page):
     page.get_by_text("Phone bill", exact=True).click()
     page.get_by_label("Mark unpaid").click()
     click("pending")
+    assert names() == expected
+    click("settings")
+    click("exportPdf")
+    assert "PDF saved" in page.locator("#backup-feedback").inner_text()
+    click("openPdf")
+    assert page.locator(".restore-warning").is_visible()
+    page.get_by_role("button", name="Cancel").click()
+    assert names() == expected and page.evaluate("window.pending===null")
+    page.evaluate("persist([])")
+    page.reload()
+    click("settings")
+    assert page.get_by_label("Export backup PDF").is_disabled()
+    page.evaluate("backupResult('readError')")
+    assert "Nothing was changed" in page.locator("#backup-feedback").inner_text()
+    click("openPdf")
+    assert not page.locator(".restore-warning").count()
+    assert page.evaluate("payments.length") == 0
+    click("applyBackup")
     assert names() == expected
     page.evaluate("""() => {
         localStorage.inbox=JSON.stringify([{id:'phone',key:'2026-12',posted:Date.now(),unread:true}])
@@ -75,7 +97,7 @@ def check(page):
     click("reminders")
     assert names() == ["Phone bill"]
     assert not errors, errors
-    print("Cross-month ordering, rollover, calendar, paid history and red unread badge passed")
+    print("Ordering, rollover, calendar, paid history, backup controls and unread badge passed")
 
 
 if __name__ == "__main__":

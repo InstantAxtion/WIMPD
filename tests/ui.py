@@ -8,6 +8,24 @@ ASSETS = Path(__file__).resolve().parents[1] / "app/src/main/assets"
 ORIGIN = "https://appassets.androidplatform.net/"
 
 
+def swipe(page, selector, dx=-170, dy=0, cancel=False):
+    """Dispatch real Chromium touch events so scroll and tap handling run together."""
+    region = page.locator(selector).first
+    region.scroll_into_view_if_needed()
+    rect = region.bounding_box()
+    x = rect["x"] + rect["width"] / 2 - dx / 2
+    y = rect["y"] + rect["height"] / 2 - dy / 2
+    session = page.context.new_cdp_session(page)
+    for step in range(9):
+        session.send("Input.dispatchTouchEvent", {
+            "type": "touchMove" if step else "touchStart",
+            "touchPoints": [{"x": x + dx * step / 8, "y": y + dy * step / 8}]})
+    session.send("Input.dispatchTouchEvent", {
+        "type": "touchCancel" if cancel else "touchEnd", "touchPoints": []})
+    session.detach()
+    page.locator(".neighbor").wait_for(state="detached")
+
+
 def check(page):
     errors = []
     page.on("pageerror", lambda error: errors.append(error))
@@ -37,7 +55,17 @@ def check(page):
         page.fill("#amount", amount)
         click("pickIcon")
         click("icon:" + icon)
-        click("color:" + str(i))
+        if i == 1:
+            assert page.locator(".colors button").count() == 16
+            swipe(page, ".colors")
+            page.wait_for_function("()=>document.querySelector('.colors').scrollLeft>50")
+            assert page.locator("#color-name").inner_text() == "Blue"
+            for color in ("Indigo", "Cyan", "Emerald", "Lime", "Lemon", "Copper", "Raspberry", "Silver"):
+                page.get_by_role("button", name=color, exact=True).click()
+                assert page.locator("#color-name").inner_text() == color
+                assert page.locator('.colors [aria-pressed=true]').get_attribute("aria-label") == color
+        else:
+            click("color:" + str(i))
         click("pickDay")
         click("day:" + str(day))
         if i == 1:
@@ -56,17 +84,39 @@ def check(page):
     page.reload()
     assert page.locator(".item").count() == 4
     assert page.get_by_text("$239.95").is_visible()
+    def payment_color(name):
+        return page.locator(".item").filter(has_text=name).locator(".symbol").evaluate(
+            "e=>getComputedStyle(e).color")
+    assert payment_color("Mortgage") == "rgb(182, 154, 255)"
+    assert payment_color("Tuition") == "rgb(195, 207, 223)"
     assert page.get_by_text("In 2 days").is_visible()
     click("view")
-    click("select:14")
+    swipe(page, ".week", 170)
+    assert page.locator("h1").inner_text() == "December 2025"
+    swipe(page, ".hero")
+    assert page.locator("h1").inner_text() == "January 2026"
+    swipe(page, ".week", -20)
+    swipe(page, ".week", -120, cancel=True)
+    swipe(page, ".week", 12, -112)
+    assert page.locator("main").evaluate("e=>e.scrollTop>0")
+    assert page.locator("h1").inner_text() == "January 2026"
+    assert page.locator(".week .selected").count() == 0
+    page.locator('[data-action="select:14"]').tap()
     assert page.locator(".item").count() == 1
+    page.emulate_media(reduced_motion="reduce")
+    swipe(page, ".week")
+    page.emulate_media(reduced_motion="no-preference")
+    assert page.locator(".week .selected").count() == 0
+    assert page.locator(".item").count() == 4
+    assert page.get_by_text("Due Feb 28").is_visible()
+    click("today")
     click("view")
     page.get_by_text("Tuition", exact=True).click()
     page.get_by_label("Mark paid").click()
     click("paid")
     assert page.get_by_text("Tuition", exact=True).is_visible()
     click("view")
-    click("next")
+    swipe(page, ".week")
     click("pending")
     assert page.get_by_text("Tuition", exact=True).is_visible()
     assert page.get_by_text("Due Feb 28").is_visible()
@@ -76,6 +126,11 @@ def check(page):
     assert page.get_by_text("14 days before").is_visible()
     page.locator(".item").first.click()
     click("edit")
+    assert page.locator("#color-name").inner_text() == "Silver"
+    assert page.locator(".colors").evaluate("""e=>{
+      const rect=e.getBoundingClientRect(), selected=e.querySelector('[aria-pressed=true]').getBoundingClientRect()
+      return rect.left <= selected.left+1 && selected.right <= rect.right+1
+    }""")
     assert selected_reminders() == ["14 days before", "7 days before", "3 days before", "On due date"]
     page.fill("#name", 'Tuition <auto>')
     save()
@@ -110,7 +165,7 @@ def check(page):
     click("paid")
     assert bills.count() == 1 and "Jan 15" in bills.first.inner_text()
     click("pending")
-    click("next")
+    swipe(page, ".week")
     assert bills.count() == 2 and "Feb 12" in bills.first.inner_text()
     click("today")
     click("reminders")
@@ -125,7 +180,7 @@ def check(page):
     save()
     long_bill = page.locator(".item").filter(has_text="W"*60)
     assert long_bill.count() == 1
-    click("next")
+    swipe(page, ".week")
     assert long_bill.count() == 0
     page.evaluate("changeMonth('2027-01')")
     assert long_bill.count() == 1
@@ -164,9 +219,16 @@ def check(page):
           return title.bottom <= document.querySelector('.hero').getBoundingClientRect().top &&
             (title.top >= icons.bottom || title.right <= icons.left)
         }""")
+        page.evaluate("calendar=true;home(true)")
+        fits()
+        page.evaluate("changeMonth('2026-09')")
+        fits()
+        page.evaluate("calendar=false;home(true)")
         page.evaluate("showDetails(payments[payments.length-1],month)")
         fits()
         page.evaluate("editor(detail)")
+        assert page.locator(".colors button").evaluate_all("""buttons=>buttons.every(b=>
+          b.offsetWidth>=48 && b.offsetHeight>=48 && b.offsetTop===buttons[0].offsetTop)""")
         fits()
         page.evaluate("settings()")
         assert page.locator(".preferences").get_by_text(full_name, exact=True).is_visible()
