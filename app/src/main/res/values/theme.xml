@@ -1,10 +1,11 @@
 <resources>
-    <color name="night">#101117</color>
+    <color name="night">#151114</color>
+    <color name="coral">#FF7556</color>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/night</item>
         <item name="android:statusBarColor">@color/night</item>
         <item name="android:navigationBarColor">@color/night</item>
-        <item name="android:colorAccent">#B9A4FF</item>
+        <item name="android:colorAccent">@color/coral</item>
         <item name="android:fontFamily">sans</item>
     </style>
 </resources>

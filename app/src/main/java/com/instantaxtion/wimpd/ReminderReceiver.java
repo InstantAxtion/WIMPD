@@ -77,7 +77,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
         String title = title(name);
         String body = alert.message(payment.getLong("cents"));
         Notification notification = new Notification.Builder(context, channelId(context))
-                .setSmallIcon(R.drawable.notification).setColor(0xff9472ed)
+                .setSmallIcon(R.drawable.notification).setColor(context.getColor(R.color.coral))
                 .setContentTitle(title).setContentText(body)
                 .setStyle(new Notification.BigTextStyle().bigText(name + "\n" + body))
                 .setVisibility(Notification.VISIBILITY_PRIVATE)

@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
             });
         }
         web = new WebView(this);
-        web.setBackgroundColor(0xff101117);
+        web.setBackgroundColor(getColor(R.color.night));
         root.addView(web);
         setContentView(root);
         WebSettings settings = web.getSettings();
@@ -131,7 +131,7 @@ public final class MainActivity extends Activity {
                     BackupData snapshot = BackupData.capture(this);
                     try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
                         if (out == null) throw new IOException();
-                        BackupReport.write(snapshot, out);
+                        BackupReport.write(snapshot, out, getResources());
                     }
                     runOnUiThread(() -> backupResult("saved", null));
                 } else {

@@ -182,7 +182,7 @@ function updateBanner(){
 }
 let backupBusy=false
 function settings(){
-  const version=native?native.version():'1.3.1'
+  const version=native?native.version():'1.3.2'
   sheet('Settings',`<section class="preferences">
     <h3>PDF backup</h3>
     <p>Save your payments, history and reminders in one PDF. Keep the original to restore after reinstalling. Anyone with the file can read it.</p>

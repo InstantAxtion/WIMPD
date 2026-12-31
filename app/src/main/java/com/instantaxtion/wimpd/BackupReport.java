@@ -1,5 +1,6 @@
 package com.instantaxtion.wimpd;
 
+import android.content.res.Resources;
 import android.graphics.*;
 import android.graphics.pdf.PdfDocument;
 import android.text.*;
@@ -14,18 +15,18 @@ import java.util.*;
 /** Draw searchable, paginated statements with the same billing rules used for notifications. */
 final class BackupReport {
     private static final int WIDTH = 612, HEIGHT = 792, BOTTOM = 735;
-    private static final int INK = 0xff201c37, PURPLE = 0xff6244bc, MUTED = 0xff585972;
-    private static final int LILAC = 0xffc9baff, RULE = 0xffe3e2ed;
+    private static final int INK = 0xff41142d, BERRY = 0xffb1324a, MUTED = 0xff69525a;
+    private static final int CREAM = 0xffffdfb2, RULE = 0xffeddade;
     private static final DateTimeFormatter DATE = format("MMM d, uuuu"), TIME = format("h:mm a");
 
     private static DateTimeFormatter format(String pattern) {
         return DateTimeFormatter.ofPattern(pattern, Locale.US);
     }
 
-    static void write(BackupData data, OutputStream out) throws IOException, JSONException {
+    static void write(BackupData data, OutputStream out, Resources resources) throws IOException, JSONException {
+        BackupReport report = new BackupReport(data, resources);
         PdfDocument doc = new PdfDocument();
         ByteArrayOutputStream pdf = new ByteArrayOutputStream();
-        BackupReport report = new BackupReport(data);
         try {
             report.render(doc);
             doc.writeTo(pdf);
@@ -37,6 +38,7 @@ final class BackupReport {
     }
 
     private final BackupData data;
+    private final Bitmap logo;
     private final ZonedDateTime saved;
     private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final NumberFormat currency = NumberFormat.getCurrencyInstance(Locale.US);
@@ -45,8 +47,12 @@ final class BackupReport {
     private int number, y;
     private Canvas canvas;
 
-    BackupReport(BackupData data) {
+    private BackupReport(BackupData data, Resources resources) {
         this.data = data;
+        // Keep the original resolution for printing, independent of the phone's screen density.
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inScaled = false;
+        logo = BitmapFactory.decodeResource(resources, R.drawable.launcher_symbol, options);
         saved = Instant.ofEpochMilli(data.saved).atZone(ZoneId.systemDefault());
     }
 
@@ -149,33 +155,26 @@ final class BackupReport {
         canvas.clipPath(clip);
         brush.setStyle(Paint.Style.STROKE);
         brush.setStrokeWidth(.65f);
-        brush.setColor(0xff51457c);
+        brush.setColor(0xff90344a);
         for (int i = 0; i < 17; i++) canvas.drawCircle(344, 15, 36 + i * 4, brush);
         brush.setStyle(Paint.Style.FILL);
         canvas.restore();
         int top = first ? 48 : 42;
-        canvas.save();
-        canvas.rotate(-15, 70, top + 14);
-        box(50, top, 86, top + 25, 5, 0xff8964fa);
-        canvas.restore();
-        box(54, top + 7, 90, top + 32, 5, LILAC);
-        brush.setColor(INK);
-        brush.setStrokeWidth(2.6f);
-        canvas.drawLine(64, top + 19, 70, top + 25, brush);
-        canvas.drawLine(69, top + 25, 80, top + 14, brush);
+        // Only the center of the adaptive launcher layer contains the calendar.
+        canvas.drawBitmap(logo, null, new Rect(30, top - 22, 110, top + 58), brush);
         label("WIMPD", 102, top + 26, 23, Color.WHITE, true);
-        if (first) label("When Is My Next Payment Due?", 51, 98, 11, LILAC, false);
+        if (first) label("When Is My Next Payment Due?", 51, 98, 11, CREAM, false);
         right(saved.format(DATE), 560, top + 13, 14, Color.WHITE);
-        right("Saved at " + saved.format(TIME), 560, top + 31, 10, LILAC);
+        right("Saved at " + saved.format(TIME), 560, top + 31, 10, CREAM);
         if (first) {
-            box(51, 114, 560, 115, 0, 0xff4f486b);
+            box(51, 114, 560, 115, 0, 0xff854058);
             label(data.payments.length() + (data.payments.length()==1?" payment":" payments"), 51, 143, 12, Color.WHITE, true);
             label(data.reminders + " with reminders", 215, 143, 12, Color.WHITE, true);
             right(data.paidCount + " marked paid", 560, 143, 12, Color.WHITE);
         }
         y = bottom + 20;
         box(32, 747, 580, 748, 0, RULE);
-        label("PRIVATE", 32, 766, 9, PURPLE, true);
+        label("PRIVATE", 32, 766, 9, BERRY, true);
         label("Restore this original PDF from Settings in WIMPD.", 93, 766, 9, MUTED, false);
         right("PAGE  " + number, 580, 766, 9, MUTED);
     }
@@ -183,7 +182,7 @@ final class BackupReport {
     private void section(String title, String caption) {
         if (y + 152 > BOTTOM) newPage();
         label(title, 32, y + 19, 18, INK, true);
-        right(caption, 580, y + 18, 9, PURPLE);
+        right(caption, 580, y + 18, 9, BERRY);
         y += 34;
     }
 
@@ -195,7 +194,7 @@ final class BackupReport {
             newPage();
             section("Payment schedule", "NEXT UNPAID DATES");
         }
-        box(31, y, 581, y + height, 12, 0xfff6f6fb);
+        box(31, y, 581, y + height, 12, 0xfffff6f1);
         box(40, y + 8, 119, y + height - 8, 9, blend(b.color));
         box(40, y + 8, 45, y + height - 8, 3, b.color);
         int mid = y + height / 2;
@@ -204,7 +203,7 @@ final class BackupReport {
         center(Integer.toString(b.next.getYear()), 81, mid + 23, 9);
         draw(name, 133, y + 12);
         right(currency.format(BigDecimal.valueOf(b.payment.getLong("cents"), 2)), 564, y + 26, 13, INK);
-        label(b.schedule, 133, y + 29 + name.getHeight(), 10.5f, PURPLE, true);
+        label(b.schedule, 133, y + 29 + name.getHeight(), 10.5f, BERRY, true);
         draw(reminders, 133, y + 35 + name.getHeight());
         y += height + 9;
     }
