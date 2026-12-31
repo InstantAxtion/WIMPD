@@ -10,6 +10,8 @@ import java.time.*;
 import java.util.*;
 
 public final class ReminderReceiver extends BroadcastReceiver {
+    static final String INBOX = "delivered";
+    private static final int MAX_DELIVERED = 100;
     private static final String OLD_CHANNEL = "payment_alerts";
     private static final String CHANNEL = "payment_ding";
 
@@ -67,6 +69,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
 
     private static void show(Context context, JSONObject payment, Schedule.Alert alert) throws JSONException {
         Intent open = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra("alert", alert.key())
                 .putExtra("payment", alert.id).putExtra("month", schedule(payment).paymentKey(alert.due));
         PendingIntent tap = PendingIntent.getActivity(context, alert.key().hashCode(), open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -81,6 +84,54 @@ public final class ReminderReceiver extends BroadcastReceiver {
                 .setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_REMINDER).build();
         context.getSystemService(NotificationManager.class).notify(alert.key(), 1, notification);
+    }
+
+    // The inbox stores only references to posted reminders. Scheduled alerts
+    // never enter it. Reading one Android notification leaves others unread.
+    private static JSONArray inbox(SharedPreferences prefs) {
+        try {
+            return new JSONArray(prefs.getString(INBOX, "[]"));
+        } catch (JSONException invalid) {
+            return new JSONArray();
+        }
+    }
+
+    static synchronized void markRead(Context context, String tag) {
+        SharedPreferences prefs = store(context);
+        JSONArray entries = inbox(prefs);
+        boolean changed = false;
+        try {
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject entry = entries.getJSONObject(i);
+                if (entry.optBoolean("unread") && (tag == null || tag.equals(entry.optString("tag")))) {
+                    entry.put("unread", false);
+                    changed = true;
+                }
+            }
+        } catch (JSONException invalid) {
+            return;
+        }
+        if (changed) prefs.edit().putString(INBOX, entries.toString()).apply();
+    }
+
+    private static void pruneInbox(JSONArray entries, JSONArray payments) throws JSONException {
+        Map<String, JSONObject> bills = new HashMap<>();
+        for (int i = 0; i < payments.length(); i++) {
+            JSONObject p = payments.getJSONObject(i);
+            bills.put(p.getString("id"), p);
+        }
+        for (int i = entries.length() - 1; i >= 0; i--) {
+            JSONObject entry = entries.getJSONObject(i);
+            JSONObject p = bills.get(entry.getString("id"));
+            LocalDate date = LocalDate.parse(entry.getString("due"));
+            if (p == null || !schedule(p).dates(YearMonth.from(date)).contains(date)) {
+                entries.remove(i);
+                continue;
+            }
+            String key = schedule(p).paymentKey(date);
+            entry.put("key", key);
+            if (contains(p.getJSONArray("paid"), key)) entry.put("unread", false);
+        }
     }
 
     // Remove stale notifications after a bill has been paid, edited or deleted.
@@ -132,10 +183,12 @@ public final class ReminderReceiver extends BroadcastReceiver {
         if (today.toString().equals(prefs.getString("date", ""))) {
             sent.addAll(prefs.getStringSet("sent", Collections.emptySet()));
         }
+        JSONArray delivered = inbox(prefs);
         long earliest = Long.MAX_VALUE;
         boolean canPost = allowed(context);
         try {
             JSONArray payments = new JSONArray(prefs.getString("data", "[]"));
+            pruneInbox(delivered, payments);
             if (canPost) clearChanged(context, payments);
             for (int i = 0; i < payments.length(); i++) {
                 JSONObject p = payments.getJSONObject(i);
@@ -156,6 +209,10 @@ public final class ReminderReceiver extends BroadcastReceiver {
                         if (canPost) {
                             try {
                                 show(context, p, next);
+                                delivered.put(new JSONObject().put("tag", next.key()).put("id", next.id)
+                                        .put("key", rule.paymentKey(next.due)).put("due", next.due.toString())
+                                        .put("posted", System.currentTimeMillis()).put("unread", true));
+                                if (delivered.length() > MAX_DELIVERED) delivered.remove(0);
                             } catch (SecurityException denied) {
                                 canPost = false;
                             }
@@ -168,7 +225,8 @@ public final class ReminderReceiver extends BroadcastReceiver {
         } catch (JSONException | DateTimeException ex) {
             android.util.Log.e("WIMPD", "Invalid payment schedule");
         }
-        prefs.edit().putString("date", today.toString()).putStringSet("sent", sent).apply();
+        prefs.edit().putString("date", today.toString()).putStringSet("sent", sent)
+                .putString(INBOX, delivered.toString()).apply();
         if (!canPost || earliest == Long.MAX_VALUE) alarms.cancel(alarm);
         else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, earliest, alarm);
     }

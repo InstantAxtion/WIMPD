@@ -45,6 +45,7 @@ const due = (p,key) => key.length===10 ? date(key.slice(0,7),+key.slice(8)) : da
 const isoDate = d => monthOf(d)+'-'+pad(d.getDate())
 const dayNumber = d => Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000
 const fmt = (d,opts={month:'short',day:'numeric'}) => d.toLocaleDateString('en-US',opts)
+const displayDate = d => d.getFullYear()===new Date().getFullYear()?fmt(d):fmt(d,{month:'short',day:'numeric',year:'numeric'})
 const monthLabel = m => fmt(date(m),{month:'long',year:'numeric'})
 const ordinal = n => n+(['th','st','nd','rd'][(n%100-20)%10]||['th','st','nd','rd'][n%100]||'th')
 const money = n => (n/100).toLocaleString('en-US',{style:'currency',currency:'USD'})
@@ -117,9 +118,10 @@ function status(p,m){
 }
 function item(p,m,sub,meta){
   const [text,tone]=status(p,m)
-  return btn('detail:'+p.id+':'+m, p.name+', '+money(p.cents)+', '+(sub||text),`${symbol(p)}
+  const dateText='Due '+displayDate(due(p,m))
+  return btn('detail:'+p.id+':'+m, p.name+', '+money(p.cents)+', '+dateText+', '+(sub||text),`${symbol(p)}
     <span class="grow"><span class="name">${escapeText(p.name)}</span>
-    <small>${sub||('Due '+fmt(due(p,m))+(p.enabled?icon('bell',13):''))}</small></span>
+    <small>${sub||(dateText+(p.enabled?icon('bell',13):''))}</small></span>
     <span class="price end">${money(p.cents)}<small class="${meta?'soon':tone}">${meta||text}</small></span>`,'item row'+(money(p.cents).length>10||document.documentElement.classList.contains('large')?' wide':''))
 }
 function empty(title,hint){
@@ -144,7 +146,7 @@ function updateBanner(){
   return tag?btn('download','Download update','Download WIMPD '+escapeText(tag)+icon('right',19),'notice update'):''
 }
 function settings(){
-  const version=native?native.version():'1.1.1'
+  const version=native?native.version():'1.2.0'
   sheet('Settings',`<section class="preferences">
     <h3>Reminder sound</h3>
     <p>Listen to WIMPD’s ding or choose another sound in Android.</p>
@@ -167,56 +169,78 @@ function updateResult(ok,manual){
       native.available()?'Open the APK after downloading and approve the update in Android.':'You’re up to date.'
   }
 }
+// Stop at the first unpaid occurrence of each recurring bill. Starting
+// from its original date retains overdue bills across month boundaries.
+function nextUnpaid(p){
+  const done=new Set(p.paid)
+  const step=p.frequency==='yearly'?12:1
+  for(let m=p.start;;m=shift(m,step)){
+    for(const key of occurrences(p,m)){
+      if(!done.has(key))return key
+    }
+  }
+}
+function paymentLists(){
+  const toPay=[], history=[]
+  for(const p of payments){
+    if(calendar){
+      for(const key of occurrences(p,month)){
+        const rows=paid(p,key)?history:toPay
+        rows.push({p,key,when:due(p,key)})
+      }
+    }else{
+      const key=nextUnpaid(p)
+      toPay.push({p,key,when:due(p,key)})
+      for(const k of p.paid){
+        if(occurrences(p,k.slice(0,7)).includes(k))history.push({p,key:k,when:due(p,k)})
+      }
+    }
+  }
+  toPay.sort((a,b)=>a.when-b.when)
+  history.sort((a,b)=>calendar?a.when-b.when:b.when-a.when)
+  return {toPay,history}
+}
+function scheduleHeading(){
+  if(!calendar)return `<h1>${showPaid?'Paid history':'All payments'}</h1>
+    <div class="label">${icon('calendar',16)}${showPaid?'Latest due first':'Soonest due first'}</div>`
+  return `<div class="label">${icon('calendar',16)} Payment schedule</div>
+    <h1>${fmt(date(month),{month:'long'})} <span>${month.slice(0,4)}</span></h1>
+    <div class="row arrows">
+    ${btn('prev','Previous month',icon('left',20))}${btn('next','Next month',icon('right',20))}
+    ${month!==current()?btn('today','This month','Today','today'):''}</div>`
+}
 function home(reset=false){
   close();page.classList.remove('full');screen='home';draft=detail=null
-  const list=[]
-  for(const p of payments){
-    for(const key of occurrences(p,month))list.push({p,key,when:due(p,key),done:paid(p,key)})
-  }
-  list.sort((a,b)=>a.when-b.when)
-  const toPay=list.filter(row=>!row.done)
-  const visible=list.filter(row=>row.done===showPaid)
+  if(!calendar){month=current();selected=0}
+  const {toPay,history}=paymentLists()
+  const visible=showPaid?history:toPay
   const rows=selected?visible.filter(row=>row.when.getDate()===selected):visible
   let missing=''
   if(!rows.length){
     if(selected) missing='<p>No '+(showPaid?'paid':'unpaid')+' bills on this day.</p>'
     else if(!payments.length) missing=empty('No payments yet','Add your first payment to track due dates and reminders.')
     else if(showPaid) missing=empty('No paid bills yet','Tap a payment and mark it paid to see it here.')
-    else if(!list.length) missing=empty('Nothing scheduled','There are no payments for '+monthLabel(month)+'.')
+    else if(!history.length) missing=empty('Nothing scheduled','There are no payments for '+monthLabel(month)+'.')
     else missing=empty('All paid up','You’ve covered every payment for '+monthLabel(month)+'.')
-  }
-  let earlier=''
-  if(month===current()&&!showPaid){
-    for(const p of payments){
-      let m=p.start
-      while(m<month && occurrences(p,m).every(key=>paid(p,key))) m=shift(m,1)
-      if(m<month && (!earlier||m<earlier)) earlier=m
-    }
   }
   page.innerHTML=`<header class="app-header">
     <div class="brand center">${logo}WIMPD</div>
-    <div class="row">${btn('settings','Settings',icon('settings'),'circle')}${btn('reminders','Reminders',icon('bell',23),'circle'+(payments.some(p=>p.enabled)?' dot':''))}</div>
+    <div class="row">${btn('settings','Settings',icon('settings'),'circle')}${btn('reminders','Reminders',icon('bell',23),'circle')}</div>
     <p class="full-name">${fullName}</p>
     </header>
     <div id="banner">${updateBanner()}</div>
-    <section class="hero">${$('#art').innerHTML}
-      <div class="label">${icon('calendar',16)} Payment schedule</div>
-      <h1>${fmt(date(month),{month:'long'})} <span>${month.slice(0,4)}</span></h1>
-      <div class="row arrows">
-      ${btn('prev','Previous month',icon('left',20))}${btn('next','Next month',icon('right',20))}
-      ${month!==current()?btn('today','This month','Today','today'):''}</div>
-    </section>
+    <section class="hero${calendar?'':' overview'}">${$('#art').innerHTML}${scheduleHeading()}</section>
     <div class="tabs row">
       ${btn('pending','To pay','To pay<span class="count">'+toPay.length+'</span>',!showPaid?'active':'')}
-      ${btn('paid','Paid','Paid<span class="count">'+(list.length-toPay.length)+'</span>',showPaid?'active':'')}
+      ${btn('paid','Paid','Paid<span class="count">'+history.length+'</span>',showPaid?'active':'')}
       ${btn('view',calendar?'List view':'Calendar view',icon(calendar?'list':'calendar'),'view'+(calendar?' active':''))}
     </div>
     ${payments.some(p=>p.enabled)?warning():''}
-    ${earlier?btn('earlier:'+earlier,'View earlier bills','Unpaid bills in '+monthLabel(earlier)+icon('right',18),'notice'):''}
     ${calendar?monthGrid(visible):''}
     ${selected?'<div class="between dateheading"><h2>'+fmt(date(month,selected))+'</h2>'+btn('select:0','All dates','All dates','link')+'</div>':''}
     ${rows.map(({p,key})=>item(p,key)).join('')||missing}
     <footer>${btn('add','Add payment',icon('plus',23)+'Add payment','primary')}</footer>`
+  refreshBell()
   $('#curves').innerHTML=Array.from({length:29},(_,i)=>`<path d="M${60+i*5} 190 Q${255+i*2} ${143-i*3} 390 ${78-i*5}"/>`).join('')
   if(reset) page.scrollTo(0,0)
 }
@@ -235,8 +259,31 @@ function showDetails(p,m){
     ${btn('toggle:'+m,paid(p,m)?'Mark unpaid':'Mark paid',icon('check')+(paid(p,m)?'Mark unpaid':'Mark paid'),'primary')}
     <div class="row">${btn('edit','Edit payment',icon('edit',18)+'Edit','secondary')+btn('remove','Delete payment',icon('trash',18)+'Delete','secondary danger')}</div>`)
 }
-function reminders(){
-  close();page.classList.add('full');screen='reminders'
+let inboxOpen=false
+function delivered(){
+  const byId=new Map(payments.map(p=>[p.id,p]))
+  const entries=native?JSON.parse(native.alerts()):[]
+  return entries.reverse().map(entry=>({...entry,p:byId.get(entry.id)})).filter(e=>e.p)
+}
+function refreshBell(){
+  const bell=$('[data-action=reminders]')
+  if(!bell)return
+  const unread=delivered().filter(e=>e.unread).length
+  bell.classList.toggle('unread',unread>0)
+  bell.setAttribute('aria-label',unread?'Reminders, '+unread+' unread':'Reminders')
+}
+function onInboxChanged(){
+  if(screen==='home')refreshBell()
+  else if(screen==='reminders' && overlay.hidden && !document.hidden)reminders()
+}
+function receivedRows(entries){
+  return entries.map(({p,key,posted})=>{
+    const when=new Date(posted)
+    const time=when.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})
+    return item(p,key,displayDate(when)+' · '+time,'Due '+displayDate(due(p,key)))
+  }).join('')||empty('No reminders received','Your reminders will appear here after Android sends them.')
+}
+function upcomingRows(){
   const now=new Date(), alerts=[]
   for(const p of payments.filter(p=>p.enabled)){
     for(const lead of p.alerts){
@@ -256,15 +303,26 @@ function reminders(){
       }
     }
   }
+  return alerts.sort((a,b)=>a.t-b.t).map(a=>item(a.p,a.m,displayDate(a.t)+' · '+clock(a.p.time),leadName(a.lead))).join('')||
+    empty('No reminders yet','Turn on reminders when adding or editing a payment.')
+}
+function reminders(received=inboxOpen){
+  close();page.classList.add('full');screen='reminders'
+  inboxOpen=received
+  const entries=delivered()
+  const unread=entries.filter(e=>e.unread).length
   page.innerHTML=`<header class="row">${btn('back','Back',icon('back'),'circle')}<h1>Reminders</h1></header>
     ${warning()}
-    ${alerts.length?'<p style="margin-bottom:18px">The next alert for each reminder you’ve set.</p>':''}
-    ${alerts.sort((a,b)=>a.t-b.t).map(a=>item(a.p,a.m,fmt(a.t)+' · '+clock(a.p.time),leadName(a.lead))).join('')||
-    empty('No reminders yet','Turn on reminders when adding or editing a payment.') }`
+    <div class="tabs row">
+      ${btn('received','Received','Received',inboxOpen?'active':(unread?'new-alerts':''))}
+      ${btn('upcoming','Upcoming','Upcoming',inboxOpen?'':'active')}
+    </div>
+    ${inboxOpen?receivedRows(entries):upcomingRows()}`
+  if(inboxOpen && unread && !document.hidden)native.readAlerts()
 }
 function createDraft(){
   const id=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('')
-  const start=month<current()?current():month
+  const start=!calendar || month<current()?current():month
   return {id,name:'',cents:0,day:selected||new Date().getDate(),start,
     icon:'wallet',color:colors[payments.length%colors.length],paid:[],enabled:false,alerts:[7,3,0],time:'09:00'}
 }
@@ -414,7 +472,7 @@ function goBack(){
   if(!overlay.hidden) close()
   else if(screen!=='home') home(true)
   else if(selected){selected=0;home()}
-  else if(calendar){calendar=false;home()}
+  else if(calendar){calendar=false;home(true)}
   else if(month!==current())changeMonth(current())
   else return false
   return true
@@ -424,7 +482,9 @@ function openPayment(id,m){
   if(!p)return
   const target=m.slice(0,7)
   if(!occurrences(p,target).includes(m))return
-  month=target;selected=0;showPaid=paid(p,m);home(true);showDetails(p,m)
+  month=target;selected=0;showPaid=paid(p,m)
+  if(!showPaid && nextUnpaid(p)!==m) calendar=true
+  home(true);showDetails(p,m)
 }
 function onWake(){
   const today=dayNumber(new Date())
@@ -445,9 +505,8 @@ document.addEventListener('click',e=>{
     case 'prev':changeMonth(shift(month,-1));break
     case 'next':changeMonth(shift(month,1));break
     case 'today':changeMonth(current());break
-    case 'earlier':changeMonth(value);break
     case 'paid':case 'pending':showPaid=action==='paid';selected=0;home();break
-    case 'view':calendar=!calendar;selected=0;home();break
+    case 'view':calendar=!calendar;selected=0;home(true);break
     case 'select':selected=selected===n?0:n;home();break
     case 'add':editor(null);break
     case 'settings':settings();break
@@ -457,11 +516,12 @@ document.addEventListener('click',e=>{
     case 'check':
       if(native){target.disabled=true;$('#feedback').textContent='Checking…';native.check()}
       break
-    case 'reminders':reminders();page.scrollTo(0,0);break
+    case 'reminders':reminders(delivered().length>0);page.scrollTo(0,0);break
+    case 'received':case 'upcoming':reminders(action==='received');page.scrollTo(0,0);break
     case 'enable':if(native)native.ask();break
     case 'detail':showDetails(payments.find(p=>p.id===value),m);break
     case 'toggle':{
-      const label=fmt(due(detail,value))
+      const label=displayDate(due(detail,value))
       const was=paid(detail,value)
       const months=was?detail.paid.filter(v=>v!==value):detail.paid.concat(value)
       if(persist(payments.map(p=>p===detail?{...p,paid:months}:p))){
@@ -533,6 +593,7 @@ function adjustLayout(){
   if(document.activeElement.tagName==='INPUT')document.activeElement.scrollIntoView({block:'center'})
 }
 window.addEventListener('resize',adjustLayout)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)onInboxChanged()})
 document.fonts.ready.then(adjustLayout)
 setInterval(()=>{if(dayNumber(new Date())!==lastToday)onWake()},60000)
 home()

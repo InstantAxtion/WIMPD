@@ -41,7 +41,8 @@ header{min-height:76px}
 .brand{font-size:1.5625rem;font-weight:900;letter-spacing:-1.2px}
 .brand svg{margin-right:8px}
 .circle{position:relative;width:42px;height:42px;border-radius:50%;background:var(--panel);flex:none}
-.dot:after{content:'';position:absolute;right:10px;top:9px;width:7px;height:7px;border-radius:50%;background:var(--accent);border:2px solid var(--panel)}
+.unread:after,.new-alerts:before{content:'';position:absolute;right:4px;top:3px;width:10px;height:10px;border-radius:50%;background:#ff505c;border:2px solid var(--panel)}
+.new-alerts:before{right:-10px;top:15%;width:7px;height:7px;border-color:var(--bg)}
 .hero{position:relative;isolation:isolate;overflow:hidden;color:#1e143c;background:linear-gradient(108deg,#c8bcff 2%,#bca7ff 45%,#9c81fb 100%);padding:19px 20px 17px;border-radius:24px}
 .hero>svg{position:absolute;right:0;top:50%;transform:translateY(-46%);width:88%;max-width:355px;height:auto;z-index:-1}
 .hero .label{max-width:63%;font-size:0.875rem;font-weight:650;display:flex;align-items:center}
@@ -189,3 +190,7 @@ select{padding-inline:10px}
 .large .sheet .secondary{padding:8px 0;font-size:.82rem}
 .large header h1{flex:1;min-width:0}
 .large .brand svg{width:28px;margin-right:5px}
+
+.hero.overview{min-height:110px;display:flex;flex-direction:column;justify-content:center}
+.hero.overview h1{margin:0 0 7px}
+.hero.overview>svg{max-width:310px;transform:translateY(-42%)}

@@ -56,6 +56,7 @@ def check(page):
     page.get_by_label("Mark paid").click()
     click("paid")
     assert page.get_by_text("Tuition", exact=True).is_visible()
+    click("view")
     click("next")
     click("pending")
     assert page.get_by_text("Tuition", exact=True).is_visible()
@@ -88,6 +89,8 @@ def check(page):
     save()
     page.reload()
     bills = page.locator(".item").filter(has_text="Fortnight")
+    assert bills.count() == 1 and "Jan 1" in bills.first.inner_text()
+    click("view")
     assert bills.count() == 3
     assert [f"Jan {i}" in row.inner_text() for row, i in zip(bills.all(), (1,15,29))] == [True]*3
     bills.nth(1).click()
@@ -115,6 +118,7 @@ def check(page):
     page.evaluate("changeMonth('2027-01')")
     assert long_bill.count() == 1
     click("today")
+    click("view")
 
     def fits():
         problems = page.evaluate("""() => {

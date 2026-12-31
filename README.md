@@ -12,7 +12,9 @@
 - **Yearly** repeats on the same month and day. February 29 moves to February 28 in non-leap years.
 - Turn on **Reminders** to select multiple alerts. By default, reminders are set for 7 days before, 3 days before and the due date. Custom lead times can be 1–90 days. Choose a local time and allow Android notifications. The bell shows upcoming reminders.
 - Tap a bill to edit it, delete it or mark that occurrence paid. Marking it paid skips remaining reminders for that occurrence. WIMPD never moves money. Editing a bill updates its recurring details across months.
-- Use the month arrows and calendar to see other dates. The home screen flags unpaid bills in earlier months.
+- **To pay** lists the earliest unpaid occurrence of every bill across all months, ordered by due date. Overdue bills come first. After you mark a bill paid, its next unpaid date takes its place in the list. **Paid** shows your payment history by due date, most recent first.
+- Tap the calendar icon to browse individual months and see every occurrence. Tap the list icon to return to all dates.
+- A red dot on the bell indicates unread reminders that Android has posted. Tap the bell to read them together, or tap one Android notification to read just that reminder. **Received** keeps the most recent 100 reminders on this phone. **Upcoming** shows scheduled alerts and never triggers the dot by itself.
 
 Android can delay notifications during power saving. Alerts use local wall time, reschedule on boot, time changes and app updates, and catch up within the same day. If you force-stop WIMPD, open it again to restore reminders. Notification details may be visible according to your device settings.
 
@@ -31,4 +33,4 @@ Use a Linux shell with JDK 17 on PATH and the Android SDK with platform 35 and b
 
 The build uses SDK tools directly. It writes build/WIMPD.apk and verifies the signature. By default the script creates a local debug signing key. For a release set WIMPD_KEYSTORE and WIMPD_PASSWORD to point to the original private signing key and its password. Keep these outside source control. Increment versionCode and versionName in app/src/main/AndroidManifest.xml before releasing an update. After testing the signed release, replace downloads/WIMPD.apk so the direct link continues to serve the latest build. Publish a stable GitHub release tagged vMAJOR.MINOR.PATCH at that commit. The app checks the version tag and downloads the tagged downloads/WIMPD.apk file or the WIMPD.apk release asset if attached.
 
-The app loads only its packaged HTML, JS, CSS and DM Sans font. Android handles storage, scheduling and notifications. The optional interface tests run with Python Playwright and Chromium via python tests/ui.py. The font license is in app/src/main/assets/OFL.txt.
+The app loads only its packaged HTML, JS, CSS and DM Sans font. Android handles storage, scheduling and notifications. The optional interface tests run with Python Playwright and Chromium via `python tests/ui.py` and `python tests/overview.py`. The font license is in app/src/main/assets/OFL.txt.

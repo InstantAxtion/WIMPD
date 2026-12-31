@@ -17,6 +17,12 @@ public final class MainActivity extends Activity {
     private Updates updates;
     private boolean checking;
     private boolean manualCheck;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener inboxListener =
+            (prefs, key) -> {
+                if (ReminderReceiver.INBOX.equals(key)) {
+                    web.evaluateJavascript("window.onInboxChanged && window.onInboxChanged()", null);
+                }
+            };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -126,6 +132,12 @@ public final class MainActivity extends Activity {
                     .putExtra(Settings.EXTRA_CHANNEL_ID, ReminderReceiver.channelId(MainActivity.this))));
         }
 
+        @JavascriptInterface public String alerts() {
+            return ReminderReceiver.store(MainActivity.this).getString(ReminderReceiver.INBOX, "[]");
+        }
+        @JavascriptInterface public void readAlerts() {
+            ReminderReceiver.markRead(MainActivity.this, null);
+        }
         @JavascriptInterface public String read() {
             return ReminderReceiver.store(MainActivity.this).getString("data", "[]");
         }
@@ -162,8 +174,14 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        ReminderReceiver.store(this).registerOnSharedPreferenceChangeListener(inboxListener);
         refresh();
         checkUpdates(false);
+    }
+
+    @Override protected void onPause() {
+        ReminderReceiver.store(this).unregisterOnSharedPreferenceChangeListener(inboxListener);
+        super.onPause();
     }
 
     private void refresh() {
@@ -186,6 +204,8 @@ public final class MainActivity extends Activity {
         String id = getIntent().getStringExtra("payment");
         String month = getIntent().getStringExtra("month");
         if (id == null || month == null || !month.matches("[12][0-9]{3}-(0[1-9]|1[0-2])(-[0-9]{2})?")) return;
+        String tag = getIntent().getStringExtra("alert");
+        if (tag != null && tag.startsWith(id + "/")) ReminderReceiver.markRead(this, tag);
         web.evaluateJavascript("window.openPayment && window.openPayment(" +
                 JSONObject.quote(id) + "," + JSONObject.quote(month) + ")", null);
         getIntent().removeExtra("payment");
