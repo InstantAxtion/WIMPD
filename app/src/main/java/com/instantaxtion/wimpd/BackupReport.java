@@ -72,7 +72,8 @@ final class BackupReport {
                     YearMonth.parse(p.getString("start")), p.getInt("day"));
             String repeat = rule.frequency.equals("biweekly") ? "Every 2 weeks" :
                     rule.frequency.equals("yearly") ? "Yearly" : "Monthly on day " + rule.day;
-            schedule = repeat + "   •   From " + Schedule.due(rule.start, rule.day).format(DATE);
+            schedule = repeat + "   •   From " + Schedule.due(rule.start, rule.day).format(DATE)
+                    + (p.optBoolean("autopay") ? "   •   Autopay" : "");
             Set<String> paid = new HashSet<>();
             JSONArray keys = p.getJSONArray("paid");
             JSONObject dates = p.optJSONObject("paidAt");
@@ -87,8 +88,10 @@ final class BackupReport {
             }
             history.sort(Collections.reverseOrder());
             undated.sort(Collections.reverseOrder());
-            next = firstUnpaid(rule, paid);
-            if (!p.getBoolean("enabled")) {
+            next = p.has("paidOff") ? null : firstUnpaid(rule, paid);
+            if (next == null) {
+                reminders = "Paid off in full   •   Schedule and reminders stopped";
+            } else if (!p.getBoolean("enabled")) {
                 reminders = "Reminders off";
             } else {
                 List<String> leads = new ArrayList<>();
@@ -117,9 +120,9 @@ final class BackupReport {
             bills.add(b);
             byId.put(b.payment.getString("id"), b);
         }
-        bills.sort(Comparator.comparing(b -> b.next));
+        bills.sort(Comparator.comparing(b -> b.next, Comparator.nullsLast(Comparator.naturalOrder())));
         newPage();
-        section("Payment schedule", "NEXT UNPAID DATES");
+        section("Payment schedule", "NEXT PAYMENT OR STATUS");
         for (Bill bill : bills) drawBill(bill);
         if (data.paidCount > 0) {
             section("Paid history", "PAYMENT DATES BY BILL");
@@ -203,15 +206,19 @@ final class BackupReport {
         int height = Math.max(82, 47 + name.getHeight() + reminders.getHeight());
         if (y + height > BOTTOM) {
             newPage();
-            section("Payment schedule", "NEXT UNPAID DATES");
+            section("Payment schedule", "NEXT PAYMENT OR STATUS");
         }
         box(31, y, 581, y + height, 12, 0xfffff6f1);
         box(40, y + 8, 119, y + height - 8, 9, blend(b.color));
         box(40, y + 8, 45, y + height - 8, 3, b.color);
         int mid = y + height / 2;
-        center(b.next.format(format("MMM")).toUpperCase(Locale.US), 81, mid - 14, 10);
-        center(Integer.toString(b.next.getDayOfMonth()), 81, mid + 9, 22);
-        center(Integer.toString(b.next.getYear()), 81, mid + 23, 9);
+        if (b.next == null) {
+            center("PAID OFF", 81, mid + 4, 11);
+        } else {
+            center(b.next.format(format("MMM")).toUpperCase(Locale.US), 81, mid - 14, 10);
+            center(Integer.toString(b.next.getDayOfMonth()), 81, mid + 9, 22);
+            center(Integer.toString(b.next.getYear()), 81, mid + 23, 9);
+        }
         draw(name, 133, y + 12);
         right(currency.format(BigDecimal.valueOf(b.payment.getLong("cents"), 2)), 564, y + 26, 13, INK);
         label(b.schedule, 133, y + 29 + name.getHeight(), 10.5f, BERRY, true);

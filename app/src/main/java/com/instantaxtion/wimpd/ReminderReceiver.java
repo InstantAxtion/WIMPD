@@ -20,6 +20,11 @@ public final class ReminderReceiver extends BroadcastReceiver {
                 YearMonth.parse(p.getString("start")), p.getInt("day"));
     }
 
+    // Keep the reminder choices so reopening the bill restores its schedule.
+    static boolean remindersActive(JSONObject p) throws JSONException {
+        return !p.has("paidOff") && p.getBoolean("enabled");
+    }
+
     static String channelId(Context context) {
         NotificationManager nm = context.getSystemService(NotificationManager.class);
         return nm.getNotificationChannel(CHANNEL) != null ? CHANNEL : OLD_CHANNEL;
@@ -130,7 +135,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
             }
             String key = schedule(p).paymentKey(date);
             entry.put("key", key);
-            if (contains(p.getJSONArray("paid"), key)) entry.put("unread", false);
+            if (p.has("paidOff") || contains(p.getJSONArray("paid"), key)) entry.put("unread", false);
         }
     }
 
@@ -150,7 +155,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
                 if (!parts[0].equals(p.getString("id"))) continue;
                 Schedule rule = schedule(p);
                 android.os.Bundle extras = posted.getNotification().extras;
-                keep = p.getBoolean("enabled")
+                keep = remindersActive(p)
                         && rule.dates(month).contains(date)
                         && title(p.getString("name")).equals(extras.getString(Notification.EXTRA_TITLE))
                         && extras.getString(Notification.EXTRA_TEXT, "").equals(
@@ -192,7 +197,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
             if (canPost) clearChanged(context, payments);
             for (int i = 0; i < payments.length(); i++) {
                 JSONObject p = payments.getJSONObject(i);
-                if (!p.getBoolean("enabled")) continue;
+                if (!remindersActive(p)) continue;
                 Schedule rule = schedule(p);
                 Set<String> paid = new HashSet<>();
                 JSONArray months = p.getJSONArray("paid");

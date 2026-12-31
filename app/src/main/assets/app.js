@@ -104,6 +104,7 @@ function repeatLabel(p){
   return 'Monthly on the '+ordinal(p.day)
 }
 const paid = (p,m) => p.paid.includes(m)
+const hasReminders = p => p.enabled && !p.paidOff
 // Keep the local payment day even after travel. The timestamp orders payments on the same day.
 // Older versions recorded only the installment key in paid[].
 const paidDate = (p,key) => p.paidAt?.[key]?.date
@@ -150,8 +151,9 @@ function sheet(title,content){
   }
 }
 function status(p,m){
-  const diff=dayNumber(due(p,m))-dayNumber(new Date())
+  if(p.paidOff?.key===m)return ['Paid off','good']
   if(paid(p,m)) return ['Paid','good']
+  const diff=dayNumber(due(p,m))-dayNumber(new Date())
   if(diff<0) return [-diff+'d overdue','hot']
   if(diff===0) return ['Due today','hot']
   if(diff===1) return ['Tomorrow','soon']
@@ -161,9 +163,11 @@ function item(p,m,sub,meta){
   const [text,tone]=status(p,m)
   const done=paid(p,m)
   const dateText=done?paidLabel(paidDate(p,m)):'Due '+displayDate(due(p,m))
-  return btn('detail:'+p.id+':'+m, p.name+', '+money(p.cents)+', '+dateText+', '+(sub||text),`${symbol(p)}
+  const auto=p.autopay && !done
+  return btn('detail:'+p.id+':'+m, p.name+', '+money(p.cents)+', '+dateText+', '+(sub||text)+(auto?', Autopay':''),`${symbol(p)}
     <span class="grow"><span class="name">${escapeText(p.name)}</span>
-    <small>${sub||(dateText+(p.enabled&&!done?icon('bell',13):''))}</small></span>
+    <span class="item-info"><small>${sub||(dateText+(hasReminders(p)&&!done?icon('bell',13):''))}</small>
+    ${auto?'<span class="autopay">Autopay</span>':''}</span></span>
     <span class="price end">${money(p.cents)}<small class="${meta?'soon':tone}">${meta||text}</small></span>`,'item row'+(money(p.cents).length>10||document.documentElement.classList.contains('large')?' wide':''))
 }
 function empty(title,hint){
@@ -191,6 +195,7 @@ function updateBanner(){
 }
 // Keep the installed release first so the history also works offline.
 const releases=[
+  ['1.3.7','Autopay and final payments','Label bills already on autopay. Choose Mark paid off in full to stop a bill’s schedule and reminders. You can reopen it from Paid.'],
   ['1.3.6','Payment dates','Paid history shows your most recent payments first. Tap a paid bill to add a missing payment date or correct one.'],
   ['1.3.5','Update history','You can now browse past updates in Settings, even offline.'],
   ['1.3.4','Future start dates','Choose any starting month and year for a monthly payment. Check its first due date before saving.'],
@@ -219,7 +224,7 @@ function settings(){
   sheet('Settings',`<section class="preferences">
     <h3>PDF backup</h3>
     <p>Save your payments, history and reminders in one PDF. Keep the original to restore after reinstalling. Anyone with the file can read it.</p>
-    <div class="backup-actions">
+    <div class="stacked-actions">
     ${btn('exportPdf','Export backup PDF',icon('exportPdf',19)+'Export backup PDF','secondary')}
     ${btn('openPdf','Restore from PDF',icon('restore',19)+'Restore from PDF','secondary')}</div>
     <p id="backup-feedback" role="status"></p>
@@ -256,7 +261,7 @@ function backupResult(status,saved,count,paidCount,reminders,inbox){
       <div class="details">${line('Payments',count)}${line('Marked paid',paidCount)}
       ${line('With reminders',reminders)}${line('Received reminders',inbox)}</div>
       ${payments.length?'<p class="restore-warning">Restoring replaces all '+payments.length+' current payment'+(payments.length===1?'':'s')+', paid history and reminders on this phone. This can’t be undone.</p>':'<p>Restore these payments and their history to this phone.</p>'}
-      <div class="backup-actions">${btn('applyBackup',confirm,confirm,'primary')}
+      <div class="stacked-actions">${btn('applyBackup',confirm,confirm,'primary')}
       ${btn('close','Cancel','Cancel','secondary')}</div>`)
     return
   }
@@ -279,7 +284,7 @@ function applyBackup(){
   calendar=showPaid=false
   home(true)
   toast('Backup restored')
-  if(payments.some(p=>p.enabled) && !allowed())native.ask()
+  if(payments.some(hasReminders) && !allowed())native.ask()
 }
 function updateResult(ok,manual){
   if($('#release'))$('#release').innerHTML=updateBanner()
@@ -304,11 +309,11 @@ function nextUnpaid(p){
 function paymentLists(m=month){
   const toPay=[], history=[]
   for(const p of payments){
-    if(calendar){
+    if(calendar && !p.paidOff){
       for(const key of occurrences(p,m)){
         if(!paid(p,key))toPay.push({p,key,when:due(p,key)})
       }
-    }else{
+    }else if(!p.paidOff){
       const key=nextUnpaid(p)
       toPay.push({p,key,when:due(p,key)})
     }
@@ -346,7 +351,8 @@ function home(reset=false){
     else if(!payments.length) missing=empty('No payments yet','Add your first payment to track due dates and reminders.')
     else if(showPaid && calendar) missing=empty('No payments recorded this month','Payments without a recorded date appear in list view.')
     else if(showPaid) missing=empty('No paid bills yet','Tap a payment and mark it paid to see it here.')
-    else if(!payments.some(p=>occurrences(p,month).length)) missing=empty('Nothing scheduled','There are no payments for '+monthLabel(month)+'.')
+    else if(payments.every(p=>p.paidOff)) missing=empty('All paid off','You can review or reopen these bills in Paid.')
+    else if(!payments.some(p=>!p.paidOff && occurrences(p,month).length)) missing=empty('Nothing scheduled','There are no payments for '+monthLabel(month)+'.')
     else missing=empty('All paid up','You’ve covered every payment for '+monthLabel(month)+'.')
   }
   page.innerHTML=`<header class="app-header">
@@ -362,7 +368,7 @@ function home(reset=false){
       ${btn('paid','Paid','Paid<span class="count">'+history.length+'</span>',showPaid?'active':'')}
       ${btn('view',calendar?'List view':'Calendar view',icon(calendar?'list':'calendar'),'view'+(calendar?' active':''))}
     </div>
-    ${payments.some(p=>p.enabled)?warning():''}
+    ${payments.some(hasReminders)?warning():''}
     ${calendar?`<div class="month-window" role="group" aria-label="${monthLabel(month)}">
       <div class="month-track">${monthGrid(visible)}</div></div></div>`:''}
     ${selected?'<div class="between dateheading"><h2>'+fmt(date(month,selected))+'</h2>'+btn('select:0','All dates','All dates','link')+'</div>':''}
@@ -378,18 +384,24 @@ function showDetails(p,m){
   detailKey=m
   const done=paid(p,m), day=paidDate(p,m)
   const [text,tone]=status(p,m)
-  const reminders=p.enabled?p.alerts.map(leadName).join(', ')+' at '+clock(p.time):'Off'
+  const reminders=hasReminders(p)?p.alerts.map(leadName).join(', ')+' at '+clock(p.time):'Off'
   const line=(key,value)=>`<div class="between"><span class="muted">${key}</span><span class="end">${value}</span></div>`
+  const toggle=done?'Mark unpaid':'Mark paid'
+  const actions=p.paidOff?btn('payoff','Reopen payment','Reopen payment','primary'):
+    btn('toggle:'+m,toggle,icon('check')+toggle,'primary')+
+    btn('payoff','Mark paid off in full','Mark paid off in full','secondary')
   sheet(p.name,`<div class="row">${symbol(p)}<span class="money" style="font-size:28px;overflow-wrap:anywhere">${money(p.cents)}</span></div>
     <div class="details">
     ${done?line('Paid on',btn('editPaidDate',day?'Change payment date, '+fullDate(localDate(day)):'Add payment date',
       (day?fullDate(localDate(day)):'Add date')+icon('edit',16),'link paid-date'))+
       line('Installment',m.length===10?fullDate(due(p,m)):monthLabel(m)):line('Due date',fullDate(due(p,m)))}
     ${line('Status','<span class="'+tone+'">'+text+'</span>')}
-    ${line('Repeats',repeatLabel(p))}
+    ${p.paidOff?line('Schedule','Ended'):line('Repeats',repeatLabel(p))}
+    ${p.autopay && !p.paidOff?line('Autopay','On'):''}
     ${line('Reminders',reminders)}</div>
-    ${btn('toggle:'+m,done?'Mark unpaid':'Mark paid',icon('check')+(done?'Mark unpaid':'Mark paid'),'primary')}
-    <div class="row">${btn('edit','Edit payment',icon('edit',18)+'Edit','secondary')+btn('remove','Delete payment',icon('trash',18)+'Delete','secondary danger')}</div>`)
+    <div class="stacked-actions">${actions}</div>
+    <div class="row">${p.paidOff?'':btn('edit','Edit payment',icon('edit',18)+'Edit','secondary')}
+    ${btn('remove','Delete payment',icon('trash',18)+'Delete','secondary danger')}</div>`)
 }
 function editPaidDate(){
   const day=paidDate(detail,detailKey)
@@ -398,19 +410,52 @@ function editPaidDate(){
       max="${isoDate(new Date())}" value="${escapeText(day||'')}" required>
     <div class="row">${btn('back','Cancel','Cancel','secondary')+btn('savePaidDate','Save date','Save','primary')}</div>`)
 }
-function setPaymentDate(day){
-  const key=detailKey, was=paid(detail,key)
-  const paidAt={...detail.paidAt}
-  const keys=detail.paid.filter(k=>k!==key)
+function withPaymentDate(p,key,day){
+  const paidAt={...p.paidAt}
+  const keys=p.paid.filter(k=>k!==key)
   if(day){
     keys.push(key)
     paidAt[key]={date:day,recorded:paidAt[key]?.recorded||Date.now()}
   }else delete paidAt[key]
-  if(!persist(payments.map(p=>p===detail?{...p,paid:keys,paidAt}:p)))return
-  if(calendar && was && day){month=day.slice(0,7);selected=0}
+  return {...p,paid:keys,paidAt}
+}
+function setPaymentDate(day){
+  const updated=withPaymentDate(detail,detailKey,day)
+  if(!persist(payments.map(p=>p===detail?updated:p)))return
+  if(calendar && paid(detail,detailKey) && day){month=day.slice(0,7);selected=0}
   if(screen==='reminders')reminders()
   else home()
   toast(day?paidLabel(day):'Marked unpaid')
+}
+function confirmPayoff(){
+  const closed=detail.paidOff, name=escapeText(detail.name)
+  const action=closed?'Reopen payment':'Mark paid off in full'
+  const message=closed?
+    `Resume the schedule and saved reminder settings for ${name}? ${closed.wasPaid?'Your payment history will stay the same.':'The final installment will be marked unpaid again.'}`:
+    `WIMPD will remove ${name} from To pay and stop its reminders. ${paid(detail,detailKey)?'Your payment history will stay the same.':'This installment will be marked paid today.'} You can reopen it from Paid.`
+  sheet(action+'?',`<p>${message}</p>
+    ${!closed && detail.autopay?'<p class="restore-warning">This won’t cancel autopay with your bank or biller.</p>':''}
+    <div class="stacked-actions">${btn('applyPayoff',action,action,'primary')+btn('back','Cancel','Cancel','secondary')}</div>`)
+}
+function applyPayoff(){
+  const closed=detail.paidOff
+  let updated
+  if(closed){
+    updated=closed.wasPaid?{...detail}:withPaymentDate(detail,closed.key,null)
+    delete updated.paidOff
+  }else{
+    const wasPaid=paid(detail,detailKey)
+    updated=wasPaid?{...detail}:withPaymentDate(detail,detailKey,isoDate(new Date()))
+    updated.paidOff={key:detailKey,wasPaid}
+  }
+  if(!persist(payments.map(p=>p===detail?updated:p)))return
+  calendar=false
+  showPaid=!closed
+  home(true)
+  const key=closed?nextUnpaid(updated):updated.paidOff.key
+  $('[data-action="detail:'+updated.id+':'+key+'"]')?.scrollIntoView({block:'nearest'})
+  toast(closed?'Payment reopened':'Paid off in full')
+  if(closed && hasReminders(updated) && !allowed())native.ask()
 }
 let inboxOpen=false
 function delivered(){
@@ -433,12 +478,13 @@ function receivedRows(entries){
   return entries.map(({p,key,posted})=>{
     const when=new Date(posted)
     const time=when.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})
-    return item(p,key,displayDate(when)+' · '+time,paid(p,key)?'':'Due '+displayDate(due(p,key)))
+    const target=p.paidOff?.key||key
+    return item(p,target,displayDate(when)+' · '+time,paid(p,target)?'':'Due '+displayDate(due(p,key)))
   }).join('')||empty('No reminders received','Your reminders will appear here after Android sends them.')
 }
 function upcomingRows(){
   const now=new Date(), alerts=[]
-  for(const p of payments.filter(p=>p.enabled)){
+  for(const p of payments.filter(hasReminders)){
     for(const lead of p.alerts){
       let m=p.start>current()?p.start:current()
       findNext: while(true){
@@ -477,10 +523,15 @@ function createDraft(){
   const id=Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('')
   const start=!calendar || month<current()?current():month
   return {id,name:'',cents:0,day:selected||new Date().getDate(),start,
-    icon:'wallet',color:colors[payments.length%colors.length],paid:[],enabled:false,alerts:[3],time:'09:00'}
+    icon:'wallet',color:colors[payments.length%colors.length],paid:[],autopay:false,enabled:false,alerts:[3],time:'09:00'}
+}
+function switchRow(action,symbol,label,on){
+  return `<button type="button" role="switch" class="between switch-row" data-action="${action}" aria-checked="${!!on}">
+    <span class="row">${icon(symbol,21)}${label}</span><span class="switch"></span></button>`
 }
 function editor(p){
   close()
+  $('#toast').textContent=''
   page.classList.remove('full')
   screen='edit'
   draft=p?JSON.parse(JSON.stringify(p)):createDraft()
@@ -515,8 +566,8 @@ function editor(p){
     <div class="box"><div class="between color-caption"><span id="color-label">Payment color</span>
       <span id="color-name"></span></div>
       <div class="colors" role="group" aria-labelledby="color-label"></div></div>
-    <div class="between divider"><div class="row">${icon('bell',21)}<h2 style="font-size:18px">Reminders</h2></div>
-      <button type="button" role="switch" aria-label="Reminders" class="switch" data-action="switch" aria-checked="${d.enabled}"></button></div>
+    ${switchRow('autopay','card','On autopay?',d.autopay)}
+    ${switchRow('switch','bell','Reminders',d.enabled)}
     <div id="options" hidden>
       <small class="hint">Choose one or more reminders.</small><div class="chips"></div>
       <label class="between">Remind me at<input id="time" type="time" class="time" value="${d.time}"></label>
@@ -605,7 +656,7 @@ function updateColor(){
   $('.pick').innerHTML=symbol(draft)
 }
 function updateAlerts(){
-  $('.switch').setAttribute('aria-checked',draft.enabled)
+  $('[data-action=switch]').setAttribute('aria-checked',draft.enabled)
   $('#options').hidden=!draft.enabled
   const options=[...new Set([7,3,1,0,...draft.alerts])].sort((a,b)=>b-a)
   $('.chips').innerHTML=options.map(n=>{
@@ -729,7 +780,7 @@ function bindMonthSwipe(){
 function goBack(){
   const changes=$('.changes[open]')
   if(changes) changes.open=false
-  else if($('#paidDate'))showDetails(detail,detailKey)
+  else if($('#paidDate') || $('[data-action=applyPayoff]'))showDetails(detail,detailKey)
   else if(!overlay.hidden) close()
   else if(screen!=='home') home(true)
   else if(selected){selected=0;home()}
@@ -741,6 +792,7 @@ function goBack(){
 function openPayment(id,m){
   const p=payments.find(p=>p.id===id)
   if(!p)return
+  if(p.paidOff){m=p.paidOff.key;calendar=false}
   const target=m.slice(0,7)
   if(!occurrences(p,target).includes(m))return
   month=target;selected=0;showPaid=paid(p,m)
@@ -787,6 +839,8 @@ document.addEventListener('click',e=>{
     case 'enable':if(native)native.ask();break
     case 'detail':showDetails(payments.find(p=>p.id===value),m);break
     case 'toggle':setPaymentDate(paid(detail,value)?null:isoDate(new Date()));break
+    case 'payoff':confirmPayoff();break
+    case 'applyPayoff':applyPayoff();break
     case 'editPaidDate':editPaidDate();break
     case 'savePaidDate':{
       const input=$('#paidDate')
@@ -813,6 +867,10 @@ document.addEventListener('click',e=>{
       sheet('Payment icon','<div class="pickgrid iconGrid">'+Object.keys(paths).slice(0,16).map(k=>btn('icon:'+k,k,icon(k,25),k===draft.icon?'chosen':'')).join('')+'</div>')
       break
     case 'icon':draft.icon=value;updateColor();close();break
+    case 'autopay':
+      draft.autopay=!draft.autopay
+      target.setAttribute('aria-checked',draft.autopay)
+      break
     case 'switch':
       draft.enabled=!draft.enabled;updateAlerts()
       if(draft.enabled)page.scrollTo(0,page.scrollHeight)

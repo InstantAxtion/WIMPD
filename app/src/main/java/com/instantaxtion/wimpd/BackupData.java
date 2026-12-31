@@ -81,13 +81,12 @@ final class BackupData {
             require(frequency.equals("monthly") || due <= first.lengthOfMonth());
             require(text(p, "time").matches("([01][0-9]|2[0-3]):[0-5][0-9]"));
             require(p.get("enabled") instanceof Boolean);
+            if (p.has("autopay")) require(p.get("autopay") instanceof Boolean);
             JSONArray leads = p.getJSONArray("alerts");
             Set<Long> unique = new HashSet<>();
             for (int j = 0; j < leads.length(); j++) require(unique.add(number(leads.get(j), 0, 90)));
-            if (p.getBoolean("enabled")) {
-                require(leads.length() > 0);
-                reminders++;
-            }
+            if (p.getBoolean("enabled")) require(leads.length() > 0);
+            if (ReminderReceiver.remindersActive(p)) reminders++;
             JSONArray paid = p.getJSONArray("paid");
             Set<String> paidKeys = new HashSet<>();
             paidCount += paid.length();
@@ -97,6 +96,14 @@ final class BackupData {
                 if (frequency.equals("biweekly")) LocalDate.parse(key);
                 else YearMonth.parse(key);
                 paidKeys.add(key);
+            }
+            if (p.has("paidOff")) {
+                JSONObject payoff = p.getJSONObject("paidOff");
+                String key = text(payoff, "key");
+                require(paidKeys.contains(key) && payoff.get("wasPaid") instanceof Boolean);
+                Schedule rule = new Schedule(frequency, first, due);
+                YearMonth month = YearMonth.parse(key.substring(0, 7));
+                require(rule.dates(month).contains(key.length() == 10 ? LocalDate.parse(key) : Schedule.due(month, due)));
             }
             // Older backups have installment keys only. Never infer when a bill was paid.
             if (p.has("paidAt")) {

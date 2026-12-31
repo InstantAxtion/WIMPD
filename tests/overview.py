@@ -53,7 +53,7 @@ def check(page):
     click("view")
     assert names() == expected
     page.get_by_text("Phone bill", exact=True).click()
-    page.get_by_label("Mark paid").click()
+    page.get_by_label("Mark paid", exact=True).click()
     assert names() == ["Internet", "Car loan", "Rent", "Phone bill", "Insurance"]
     assert page.get_by_text("Due Jan 30, 2027").is_visible()
     click("paid")
@@ -158,10 +158,10 @@ def check(page):
     # Pay a future bill early, then an overdue bill later the same day.
     page.evaluate("calendar=false;home(true)")
     page.get_by_text("Rent", exact=True).click()
-    page.get_by_label("Mark paid").click()
+    page.get_by_label("Mark paid", exact=True).click()
     page.clock.set_fixed_time("2026-12-30T19:00:00Z")
     page.get_by_text("Internet", exact=True).click()
-    page.get_by_label("Mark paid").click()
+    page.get_by_label("Mark paid", exact=True).click()
     page.reload()
     click("paid")
     assert names() == ["Internet", "Rent", "Insurance", "Car loan"]
@@ -187,8 +187,68 @@ def check(page):
     click("paid")
     assert "Paid Dec 30, 2026" in page.locator(".item").filter(has_text="Rent").inner_text()
     assert page.evaluate("payments.find(p=>p.id==='home').paidAt['2027-01-01'].date") == "2026-12-30"
+
+    # Pay off a bill from an existing paid installment without adding a second payment.
+    before = page.evaluate("payments.find(p=>p.id==='home')")
+    page.get_by_text("Rent", exact=True).click()
+    click("payoff")
+    click("applyPayoff")
+    assert names().count("Rent") == 1
+    click("pending")
+    assert "Rent" not in names()
+    click("paid")
+    page.get_by_text("Rent", exact=True).click()
+    click("payoff")
+    click("applyPayoff")
+    assert page.evaluate("payments.find(p=>p.id==='home')") == before
+
+    # Older bills default to manual payment. Closing an unpaid one records a
+    # final installment and removes the schedule, including after a restore.
+    page.evaluate("delete payments.find(p=>p.id==='car').autopay;persist(payments)")
+    page.reload()
+    page.get_by_text("Car loan", exact=True).click()
+    click("edit")
+    assert page.get_by_role("switch", name="On autopay?").get_attribute("aria-checked") == "false"
+    click("autopay")
+    page.locator("footer .primary").click()
+    car = page.locator(".item").filter(has_text="Car loan")
+    assert "Autopay" in car.inner_text()
+    car.click()
+    click("payoff")
+    page.get_by_label("Cancel").click()
+    assert page.get_by_label("Mark paid", exact=True).is_visible()
+    click("payoff")
+    click("applyPayoff")
+    assert car.count() == 2
+    final = car.filter(has_text="Paid off")
+    assert "Paid Dec 30, 2026" in final.inner_text()
+    click("settings")
+    click("exportPdf")
+    page.evaluate("persist([])")
+    page.reload()
+    click("settings")
+    click("openPdf")
+    click("applyBackup")
+    assert car.count() == 0
+    click("view")
+    swipe(page, ".week")
+    assert car.count() == 0
+    click("view")
+    click("reminders")
+    click("upcoming")
+    assert car.count() == 0
+    click("back")
+    click("paid")
+    final.click()
+    page.get_by_label("Reopen payment", exact=True).click()
+    click("applyPayoff")
+    assert "Autopay" in car.inner_text() and "Due Dec 31" in car.inner_text()
+    assert page.evaluate("payments.find(p=>p.id==='car').paid") == ["2026-12-17"]
+    click("reminders")
+    click("upcoming")
+    assert car.count() == 3
     assert not errors, errors
-    print("Ordering, calendar, paid history, backups, unread badge and future monthly starts passed")
+    print("Ordering, calendar, paid history, backups, unread badge, future starts, autopay and payoff passed")
 
 
 if __name__ == "__main__":

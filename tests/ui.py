@@ -52,6 +52,8 @@ def check(page):
             ("Mortgage", "1800", 1, "home"), ("Tuition", "239.95", 14, "school"),
             ("Car loan", "350", 22, "car"), ("Phone bill", "68.00", 31, "phone")]):
         click("add")
+        autopay = page.get_by_role("switch", name="On autopay?")
+        assert autopay.get_attribute("aria-checked") == "false"
         page.fill("#name", name)
         page.fill("#amount", amount)
         click("pickIcon")
@@ -70,7 +72,10 @@ def check(page):
         click("pickDay")
         click("day:" + str(day))
         if i == 1:
+            autopay.tap()
+            assert page.get_by_role("switch", name="Reminders").get_attribute("aria-checked") == "false"
             click("switch")
+            assert autopay.get_attribute("aria-checked") == "true"
             assert selected_reminders() == ["3 days before"]
             click("lead:7")
             click("lead:0")
@@ -84,6 +89,7 @@ def check(page):
 
     page.reload()
     assert page.locator(".item").count() == 4
+    assert page.locator(".item").filter(has_text="Tuition").locator(".autopay").count() == 1
     assert page.get_by_text("$239.95").is_visible()
     def payment_color(name):
         return page.locator(".item").filter(has_text=name).locator(".symbol").evaluate(
@@ -113,7 +119,7 @@ def check(page):
     click("today")
     click("view")
     page.get_by_text("Tuition", exact=True).click()
-    page.get_by_label("Mark paid").click()
+    page.get_by_label("Mark paid", exact=True).click()
     click("paid")
     assert page.get_by_text("Tuition", exact=True).is_visible()
     assert page.locator(".hero .label").inner_text() == "Most recently paid first"
@@ -129,6 +135,9 @@ def check(page):
     assert page.get_by_text("14 days before").is_visible()
     page.locator(".item").first.click()
     click("edit")
+    assert autopay.get_attribute("aria-checked") == "true"
+    autopay.tap()
+    assert page.get_by_role("switch", name="Reminders").get_attribute("aria-checked") == "true"
     assert page.locator("#color-name").inner_text() == "Silver"
     assert page.locator(".colors").evaluate("""e=>{
       const rect=e.getBoundingClientRect(), selected=e.querySelector('[aria-pressed=true]').getBoundingClientRect()
@@ -137,6 +146,7 @@ def check(page):
     assert selected_reminders() == ["14 days before", "7 days before", "3 days before", "On due date"]
     page.fill("#name", 'Tuition <auto>')
     save()
+    assert page.locator(".autopay").count() == 0
     page.get_by_text("Tuition <auto>", exact=True).click()
     click("remove")
     click("confirm")
@@ -163,7 +173,7 @@ def check(page):
     assert bills.count() == 3
     assert [f"Jan {i}" in row.inner_text() for row, i in zip(bills.all(), (1,15,29))] == [True]*3
     bills.nth(1).click()
-    page.get_by_label("Mark paid").click()
+    page.get_by_label("Mark paid", exact=True).click()
     assert bills.count() == 2
     click("paid")
     assert bills.count() == 1 and "Paid Jan 12, 2026" in bills.first.inner_text()
@@ -179,6 +189,7 @@ def check(page):
     click("back")
     click("add")
     page.fill("#name", "W"*60)
+    autopay.tap()
     page.fill("#amount", "999999999.99")
     page.select_option("#frequency", "yearly")
     page.fill("#firstDate", "2026-01-31")
@@ -254,6 +265,10 @@ def check(page):
         click("back")
         page.evaluate("showDetails(payments[payments.length-1],month)")
         fits()
+        click("payoff")
+        assert "won’t cancel autopay" in page.locator(".sheet").inner_text()
+        fits()
+        page.keyboard.press("Escape")
         page.evaluate("editor(detail)")
         assert page.locator(".colors button").evaluate_all("""buttons=>buttons.every(b=>
           b.offsetWidth>=48 && b.offsetHeight>=48 && b.offsetTop===buttons[0].offsetTop)""")
