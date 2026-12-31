@@ -1,6 +1,7 @@
 """Offline UI regression checks using the same assets that are packaged in the APK."""
 from pathlib import Path
 from shutil import which
+from xml.etree import ElementTree
 
 from playwright.sync_api import sync_playwright
 
@@ -189,14 +190,14 @@ def check(page):
 
     def fits():
         problems = page.evaluate("""() => {
-          const targets = 'header, .full-name, .brand, main, .sheet, .row, .between, .columns, .week, .tabs, button, footer, .money, .price, h1'
+          const targets = 'header, .full-name, .brand, main, .sheet, .row, .between, .columns, .week, .tabs, button, footer, .money, .price, h1, summary, .changes li'
           const issues = [...document.querySelectorAll(targets)].filter(e=>
             e.clientWidth && e.scrollWidth > e.clientWidth + 2).map(e=>e.className)
           const active = document.querySelector('#overlay:not([hidden])') || document.querySelector('main')
           const bottom = document.querySelector('footer')
           if(bottom && getComputedStyle(bottom).position==='fixed' &&
             bottom.getBoundingClientRect().top < document.querySelector('main').getBoundingClientRect().bottom-1) issues.push('footer')
-          const controls = [...active.querySelectorAll('button:not(footer button), input, select')].map(e=>e.getBoundingClientRect())
+          const controls = [...active.querySelectorAll('button:not(footer button), input, select, summary')].map(e=>e.getBoundingClientRect())
             .filter(r=>r.width && r.height)
           for (const [i,r] of controls.entries()) {
             for (const b of controls.slice(i+1)) {
@@ -243,6 +244,18 @@ def check(page):
         page.evaluate("settings()")
         assert page.locator(".preferences").get_by_text(full_name, exact=True).is_visible()
         fits()
+        heading = page.locator(".changes summary")
+        assert heading.inner_text() == "What’s changed"
+        entries = page.locator(".changes li")
+        assert entries.first.is_hidden()
+        heading.tap()
+        assert entries.first.is_visible()
+        fits()
+        entries.last.scroll_into_view_if_needed()
+        assert heading.evaluate("e=>e.getBoundingClientRect().top>=0")
+        fits()
+        heading.tap()
+        assert entries.first.is_hidden()
     page.evaluate("close();document.documentElement.style.fontSize='100%';adjustLayout();home(true)")
     page.set_viewport_size({"width":360,"height":640})
     click("add")
@@ -254,8 +267,22 @@ def check(page):
     click("settings")
     assert page.get_by_label("Preview ding").is_visible()
     assert page.get_by_label("Check for updates").is_visible()
+    page.locator(".changes summary").tap()
+    manifest = ElementTree.parse(ASSETS.parent / "AndroidManifest.xml").getroot()
+    installed = manifest.attrib["{http://schemas.android.com/apk/res/android}versionName"]
+    labels = page.locator(".changes li small").all_inner_texts()
+    assert labels[0] == f"v{installed} · Installed"
+    assert page.locator(".changes [aria-current=true]").count() == 1
+    versions = [tuple(map(int, label.split()[0][1:].split("."))) for label in labels]
+    assert versions == sorted(set(versions), reverse=True)
+    assert (1, 3, 4) in versions and versions[-1] == (1, 0, 0)
+    page.keyboard.press("Escape")
+    assert page.locator(".changes li").first.is_hidden()
+    assert page.get_by_label("Check for updates").is_visible()
+    page.keyboard.press("Escape")
+    assert page.locator(".sheet").count() == 0
     assert not errors, errors
-    print("Payment, calendar, reminder and layout checks passed")
+    print("Payment, calendar, reminder, update history and layout checks passed")
 
 
 if __name__ == "__main__":

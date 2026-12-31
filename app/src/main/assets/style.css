@@ -103,7 +103,7 @@ footer{padding:15px var(--pad) 19px;position:fixed;bottom:0;left:0;right:0;backg
 .week .selected .bubbles i{box-shadow:0 0 0 1px var(--ink)}
 .dateheading{margin-bottom:14px}
 #overlay{position:fixed;left:0;right:0;top:0;bottom:0;z-index:4;background:#08070ab8;display:flex;align-items:flex-end;overflow:auto}
-.sheet{width:100%;margin-bottom:0;max-height:94%;overflow-y:auto;overscroll-behavior:contain;padding:12px var(--pad) 22px;background:#1e1d20;border-radius:28px 28px 0 0;animation:slide .18s ease-out}
+.sheet{--sheet-bg:#1e1d20;width:100%;margin-bottom:0;max-height:94%;overflow-y:auto;overscroll-behavior:contain;padding:12px var(--pad) 22px;background:var(--sheet-bg);border-radius:28px 28px 0 0;animation:slide .18s ease-out}
 @keyframes slide{from{transform:translateY(28px);opacity:.65}}
 .handle{width:36px;height:4px;border-radius:4px;background:#735760;margin:0 auto 17px}
 .sheet .circle{background:var(--raised)}
@@ -207,6 +207,21 @@ select{padding-inline:10px}
 .preferences h3{margin:18px 0 0;font-size:1rem}
 .preferences .link{display:block;margin:12px auto;min-height:40px;font-size:.875rem}
 .preferences .secondary{height:auto;min-height:54px;padding:8px}
+.changes{border-bottom:1px solid var(--line);scroll-margin-top:8px}
+.changes summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;padding:8px 0;font-weight:700;color:var(--accent);cursor:pointer;overflow-wrap:anywhere}
+.changes summary::-webkit-details-marker{display:none}
+.changes[open] summary{position:sticky;top:0;z-index:1;background:var(--sheet-bg);box-shadow:0 -12px var(--sheet-bg),0 1px var(--line)}
+.changes[open] summary svg{transform:rotate(180deg)}
+.changes ol{list-style:none;padding:0;margin:18px 0 18px 5px}
+.changes li{position:relative;padding:0 0 18px 17px;overflow-wrap:anywhere}
+.changes li:last-child{padding-bottom:0}
+.changes li:not(:last-child)::before{content:'';position:absolute;top:.65rem;left:0;height:100%;border-left:1px solid var(--line)}
+.changes li::after{content:'';position:absolute;top:calc(.65rem - 4px);left:-4px;width:9px;height:9px;border-radius:50%;background:#75666b;box-shadow:0 0 0 4px var(--sheet-bg)}
+.changes [aria-current]::after{background:var(--accent)}
+.changes small{display:block;font-weight:650;line-height:1.3rem}
+.changes [aria-current] small{color:var(--accent)}
+.changes h4{margin:2px 0 4px;font-size:1rem}
+.changes p{margin:0;line-height:1.5;color:var(--label)}
 .backup-actions{display:grid;gap:9px;margin-top:14px}
 .backup-actions button{height:auto;min-height:52px;padding:9px;overflow-wrap:anywhere}
 .backup-actions button:disabled{opacity:.5}

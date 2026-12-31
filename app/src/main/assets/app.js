@@ -182,9 +182,32 @@ function updateBanner(){
   const tag=native?native.available():''
   return tag?btn('download','Download update','Download WIMPD '+escapeText(tag)+icon('right',19),'notice update'):''
 }
+// Keep the installed release first so the history also works offline.
+const releases=[
+  ['1.3.5','Update history','You can now browse past updates in Settings, even offline.'],
+  ['1.3.4','Future start dates','Choose any starting month and year for a monthly payment. Check its first due date before saving.'],
+  ['1.3.3','Softer dark mode','The banner, buttons and save confirmations use darker, softer colors.'],
+  ['1.3.2','Matching colors','The app and PDF backups now share the logo’s coral, peach and burgundy colors.'],
+  ['1.3.1','New app icon','Look for the coral calendar and checkmark on your home screen and in WIMPD.'],
+  ['1.3.0','PDF backups and swipe controls','Save a readable PDF and restore your data from the same file. Swipe through calendar months or browse 16 payment colors.'],
+  ['1.2.1','Reminder defaults','When you turn on reminders for a new bill, only “3 days before” is selected.'],
+  ['1.2.0','Bills in due date order','To pay shows the next unpaid date for every bill, earliest first. A red dot on the bell marks unread reminders.'],
+  ['1.1.1','WIMPD spelled out','The home screen and Settings show the full name, “When Is My Next Payment Due?”'],
+  ['1.1.0','More schedules','Set payments to repeat every two weeks or every year. Preview the reminder ding and check for updates in Settings.'],
+  ['1.0.0','First release','Track monthly bills with colors and icons, set multiple reminders and mark payments paid.']
+]
+function changeHistory(version){
+  return `<details class="changes">
+    <summary>What’s changed${icon('down',20)}</summary>
+    <ol>${releases.map(([number,title,note])=>`<li${number===version?' aria-current="true"':''}>
+      <small>v${number}${number===version?' · Installed':''}</small>
+      <h4>${escapeText(title)}</h4><p>${escapeText(note)}</p>
+    </li>`).join('')}</ol>
+  </details>`
+}
 let backupBusy=false
 function settings(){
-  const version=native?native.version():'1.3.4'
+  const version=native?native.version():releases[0][0]
   sheet('Settings',`<section class="preferences">
     <h3>PDF backup</h3>
     <p>Save your payments, history and reminders in one PDF. Keep the original to restore after reinstalling. Anyone with the file can read it.</p>
@@ -198,11 +221,15 @@ function settings(){
     ${btn('soundSettings','Android notification settings','Android notification settings','link')}
     <h3>WIMPD ${escapeText(version)}</h3>
     <p class="full-name">${fullName}</p>
+    ${changeHistory(version)}
     <p>WIMPD checks GitHub for updates when you open the app, up to once every 12 hours. No payment data is sent to GitHub.</p>
     <div id="release">${updateBanner()}</div>
     ${btn('check','Check for updates','Check for updates','secondary')}
     <p id="feedback" role="status"></p>
     </section>`)
+  $('.changes').ontoggle=e=>{
+    if(e.target.open)e.target.scrollIntoView({block:'start'})
+  }
   backupControls()
 }
 function backupControls(message=''){
@@ -655,7 +682,9 @@ function bindMonthSwipe(){
   }
 }
 function goBack(){
-  if(!overlay.hidden) close()
+  const changes=$('.changes[open]')
+  if(changes) changes.open=false
+  else if(!overlay.hidden) close()
   else if(screen!=='home') home(true)
   else if(selected){selected=0;home()}
   else if(calendar){calendar=false;home(true)}

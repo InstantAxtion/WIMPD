@@ -28,6 +28,8 @@ After reinstalling WIMPD, choose **Settings → Restore from PDF** and pick the 
 
 ## Sound and updates
 
+Open **Settings → What’s changed** to read the update history offline. The installed version appears first. Tap the heading again or press Back to collapse the list.
+
 Select **Settings** to preview the WIMPD ding or change the Android notification sound. WIMPD keeps muted and customized channels where possible. Android controls volume, Do Not Disturb and notification display.
 
 Version 1.1 and newer check the latest stable release on GitHub when opened, at most once every 12 hours, or when you tap **Check for updates**. This anonymous request requires a public repository. Only the release check uses the network. No account, payment details or GitHub credentials are sent. GitHub receives normal connection details such as your IP address. When a new version is available, tap the download button, open the downloaded APK and approve installation in Android.
@@ -40,5 +42,7 @@ Use a Linux shell with JDK 17 on PATH and the Android SDK with platform 35 and b
     ./build.sh
 
 The build uses SDK tools directly. It writes build/WIMPD.apk and verifies the signature. By default the script creates a local debug signing key. For a release set WIMPD_KEYSTORE and WIMPD_PASSWORD to point to the original private signing key and its password. Keep these outside source control. Increment versionCode and versionName in app/src/main/AndroidManifest.xml before releasing an update. After testing the signed release, replace downloads/WIMPD.apk so the direct link continues to serve the latest build. Publish a stable GitHub release tagged vMAJOR.MINOR.PATCH at that commit. The app checks the version tag and downloads the tagged downloads/WIMPD.apk file or the WIMPD.apk release asset if attached.
+
+For each release, add the new version, title and short summary at the top of `releases` in `app/src/main/assets/app.js`. The interface test checks that the first version matches the Android manifest.
 
 The app loads only its packaged HTML, JS, CSS and DM Sans font. Android handles storage, scheduling and notifications. The optional interface tests run with Python Playwright and Chromium via `python tests/ui.py` and `python tests/overview.py`. The font license is in app/src/main/assets/OFL.txt.
