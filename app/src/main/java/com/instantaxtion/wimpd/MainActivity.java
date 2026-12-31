@@ -1,0 +1,142 @@
+package com.instantaxtion.wimpd;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Insets;
+import android.os.*;
+import android.provider.Settings;
+import android.webkit.*;
+import android.widget.FrameLayout;
+import org.json.*;
+import java.io.*;
+
+public final class MainActivity extends Activity {
+    private static final String ORIGIN = "https://appassets.androidplatform.net/";
+    private WebView web;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        ReminderReceiver.createChannel(this);
+        FrameLayout root = new FrameLayout(this);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                Insets i = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return android.view.WindowInsets.CONSUMED;
+            });
+        }
+        web = new WebView(this);
+        web.setBackgroundColor(0xff101117);
+        root.addView(web);
+        setContentView(root);
+        WebSettings settings = web.getSettings();
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setBlockNetworkLoads(true);
+        settings.setJavaScriptEnabled(true);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        web.addJavascriptInterface(new Payments(), "Wimpd");
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
+                return true;
+            }
+
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+                String url = req.getUrl().toString();
+                if (!url.startsWith(ORIGIN)) return new WebResourceResponse("text/plain", "UTF-8", null);
+                String file = url.substring(ORIGIN.length());
+                String type;
+                switch (file) {
+                    case "index.html": type = "text/html"; break;
+                    case "style.css": type = "text/css"; break;
+                    case "app.js": type = "application/javascript"; break;
+                    case "DMSans.ttf": type = "font/ttf"; break;
+                    default: return new WebResourceResponse("text/plain", "UTF-8", null);
+                }
+                try {
+                    return new WebResourceResponse(type, null, getAssets().open(file));
+                } catch (IOException e) {
+                    return new WebResourceResponse(type, null, null);
+                }
+            }
+            @Override public void onPageFinished(WebView v, String url) {
+                openPayment();
+            }
+        });
+        web.loadUrl(ORIGIN + "index.html");
+    }
+
+    private final class Payments {
+        @JavascriptInterface public String read() {
+            return ReminderReceiver.store(MainActivity.this).getString("data", "[]");
+        }
+        @JavascriptInterface public boolean save(String json) {
+            try {
+                new JSONArray(json);
+            } catch (JSONException invalid) {
+                return false;
+            }
+            if (!ReminderReceiver.store(MainActivity.this).edit().putString("data", json).commit()) return false;
+            ReminderReceiver.refresh(MainActivity.this);
+            return true;
+        }
+        @JavascriptInterface public boolean allowed() {
+            return ReminderReceiver.allowed(MainActivity.this);
+        }
+        @JavascriptInterface public void ask() {
+            runOnUiThread(() -> {
+                if (allowed()) return;
+                if (Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                                != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                        (!ReminderReceiver.store(MainActivity.this).getBoolean("asked", false)
+                         || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+                    ReminderReceiver.store(MainActivity.this).edit().putBoolean("asked", true).apply();
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+                } else {
+                    startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                }
+            });
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        refresh();
+    }
+
+    private void refresh() {
+        ReminderReceiver.refresh(this);
+        web.evaluateJavascript("window.onWake && window.onWake()", null);
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        refresh();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        openPayment();
+    }
+
+    private void openPayment() {
+        String id = getIntent().getStringExtra("payment");
+        String month = getIntent().getStringExtra("month");
+        if (id == null || month == null || !month.matches("20[0-9]{2}-(0[1-9]|1[0-2])")) return;
+        web.evaluateJavascript("window.openPayment && window.openPayment(" +
+                JSONObject.quote(id) + "," + JSONObject.quote(month) + ")", null);
+        getIntent().removeExtra("payment");
+    }
+
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("window.goBack && window.goBack()", handled -> {
+            if (!"true".equals(handled)) super.onBackPressed();
+        });
+    }
+}
