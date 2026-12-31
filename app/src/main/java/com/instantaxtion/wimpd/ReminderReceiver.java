@@ -2,27 +2,54 @@ package com.instantaxtion.wimpd;
 
 import android.app.*;
 import android.content.*;
+import android.media.AudioAttributes;
+import android.net.Uri;
+import android.provider.Settings;
 import org.json.*;
 import java.time.*;
 import java.util.*;
 
 public final class ReminderReceiver extends BroadcastReceiver {
-    private static final String CHANNEL = "payment_alerts";
+    private static final String OLD_CHANNEL = "payment_alerts";
+    private static final String CHANNEL = "payment_ding";
+
+    private static Schedule schedule(JSONObject p) throws JSONException {
+        return new Schedule(p.optString("frequency", "monthly"),
+                YearMonth.parse(p.getString("start")), p.getInt("day"));
+    }
+
+    static String channelId(Context context) {
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        return nm.getNotificationChannel(CHANNEL) != null ? CHANNEL : OLD_CHANNEL;
+    }
 
     static SharedPreferences store(Context context) {
         return context.getSharedPreferences("payments", Context.MODE_PRIVATE);
     }
 
     static void createChannel(Context context) {
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm.getNotificationChannel(CHANNEL) != null) return;
+        // Sound cannot be changed on an existing Android channel. Keep the
+        // original channel when the user has muted or customized it.
+        NotificationChannel old = nm.getNotificationChannel(OLD_CHANNEL);
+        if (old != null && (old.getImportance() != NotificationManager.IMPORTANCE_DEFAULT
+                || !Settings.System.DEFAULT_NOTIFICATION_URI.equals(old.getSound())
+                || old.shouldVibrate() || old.shouldShowLights() || !old.canShowBadge())) return;
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Payment reminders",
                 NotificationManager.IMPORTANCE_DEFAULT);
         channel.setDescription("Upcoming and same-day payment alerts");
-        context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        Uri sound = Uri.parse("android.resource://" + context.getPackageName() + "/raw/wimpd_ding");
+        channel.setSound(sound, new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        nm.createNotificationChannel(channel);
+        if (old != null) nm.deleteNotificationChannel(OLD_CHANNEL);
     }
 
     static boolean allowed(Context context) {
         NotificationManager nm = context.getSystemService(NotificationManager.class);
-        NotificationChannel channel = nm.getNotificationChannel(CHANNEL);
+        NotificationChannel channel = nm.getNotificationChannel(channelId(context));
         return nm.areNotificationsEnabled() && channel != null
                 && channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
@@ -32,15 +59,24 @@ public final class ReminderReceiver extends BroadcastReceiver {
         refresh(context);
     }
 
+    private static String title(String name) {
+        String clean = name.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]+", " ").trim();
+        return clean.codePointCount(0, clean.length()) > 32
+                ? clean.substring(0, clean.offsetByCodePoints(0, 31)) + "…" : clean;
+    }
+
     private static void show(Context context, JSONObject payment, Schedule.Alert alert) throws JSONException {
         Intent open = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra("payment", alert.id).putExtra("month", YearMonth.from(alert.due).toString());
+                .putExtra("payment", alert.id).putExtra("month", schedule(payment).paymentKey(alert.due));
         PendingIntent tap = PendingIntent.getActivity(context, alert.key().hashCode(), open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification notification = new Notification.Builder(context, CHANNEL)
+        String name = payment.getString("name");
+        String title = title(name);
+        String body = alert.message(payment.getLong("cents"));
+        Notification notification = new Notification.Builder(context, channelId(context))
                 .setSmallIcon(R.drawable.notification).setColor(0xff9472ed)
-                .setContentTitle(payment.getString("name"))
-                .setContentText(alert.message(payment.getLong("cents")))
+                .setContentTitle(title).setContentText(body)
+                .setStyle(new Notification.BigTextStyle().bigText(name + "\n" + body))
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_REMINDER).build();
@@ -61,13 +97,14 @@ public final class ReminderReceiver extends BroadcastReceiver {
             for (int i = 0; i < payments.length(); i++) {
                 JSONObject p = payments.getJSONObject(i);
                 if (!parts[0].equals(p.getString("id"))) continue;
+                Schedule rule = schedule(p);
                 android.os.Bundle extras = posted.getNotification().extras;
                 keep = p.getBoolean("enabled")
-                        && date.equals(Schedule.due(month, p.getInt("day")))
-                        && p.getString("name").equals(extras.getString(Notification.EXTRA_TITLE))
+                        && rule.dates(month).contains(date)
+                        && title(p.getString("name")).equals(extras.getString(Notification.EXTRA_TITLE))
                         && extras.getString(Notification.EXTRA_TEXT, "").equals(
                             Schedule.message(date, Integer.parseInt(parts[2]), p.getLong("cents")))
-                        && !contains(p.getJSONArray("paid"), month.toString())
+                        && !contains(p.getJSONArray("paid"), rule.paymentKey(date))
                         && contains(p.getJSONArray("alerts"), parts[2]);
                 break;
             }
@@ -103,14 +140,14 @@ public final class ReminderReceiver extends BroadcastReceiver {
             for (int i = 0; i < payments.length(); i++) {
                 JSONObject p = payments.getJSONObject(i);
                 if (!p.getBoolean("enabled")) continue;
+                Schedule rule = schedule(p);
                 Set<String> paid = new HashSet<>();
                 JSONArray months = p.getJSONArray("paid");
                 for (int j = 0; j < months.length(); j++) paid.add(months.getString(j));
                 JSONArray leads = p.getJSONArray("alerts");
                 for (int j = 0; j < leads.length(); j++) {
                     while (true) {
-                        Schedule.Alert next = Schedule.next(p.getString("id"), p.getInt("day"),
-                                YearMonth.parse(p.getString("start")), paid, leads.getInt(j),
+                        Schedule.Alert next = rule.next(p.getString("id"), paid, leads.getInt(j),
                                 LocalTime.parse(p.getString("time")), today, now.getZone(), sent);
                         if (next.when.isAfter(now)) {
                             earliest = Math.min(earliest, next.when.toInstant().toEpochMilli());

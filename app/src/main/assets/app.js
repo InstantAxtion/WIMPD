@@ -27,6 +27,7 @@ const paths = {
   left:'M15 6l-6 6 6 6',right:'M9 6l6 6-6 6',down:'M6 9l6 6 6-6',
   back:'M20 12H4m7-7-7 7 7 7', list:'M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1',
   edit:'M3 21l1-5L17 3q1-1 2 0l2 2q1 1 0 2L8 20Zm11-15 4 4',
+  settings:'M3 6h5m4 0h9M3 18h9m4 0h5M10 3a3 3 0 1 0 .01 0M14 15a3 3 0 1 0 .01 0',
   trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7'
 }
 const icon = (name,size=22) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`
@@ -39,7 +40,8 @@ const current = () => monthOf(new Date())
 const date = (m,d=1) => new Date(+m.slice(0,4),+m.slice(5)-1,d,12)
 const shift = (m,n) => { const d=date(m); d.setMonth(d.getMonth()+n); return monthOf(d) }
 const days = m => date(shift(m,1),0).getDate()
-const due = (p,m) => date(m,Math.min(p.day,days(m)))
+const due = (p,key) => key.length===10 ? date(key.slice(0,7),+key.slice(8)) : date(key,Math.min(p.day,days(key)))
+const isoDate = d => monthOf(d)+'-'+pad(d.getDate())
 const dayNumber = d => Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000
 const fmt = (d,opts={month:'short',day:'numeric'}) => d.toLocaleDateString('en-US',opts)
 const monthLabel = m => fmt(date(m),{month:'long',year:'numeric'})
@@ -48,9 +50,27 @@ const money = n => (n/100).toLocaleString('en-US',{style:'currency',currency:'US
 const clock = t => (+t.slice(0,2)%12||12)+t.slice(2)+(+t.slice(0,2)>=12?' PM':' AM')
 const leadName = n => n===0?'On due date':n+' day'+(n===1?'':'s')+' before'
 const allowed = () => !native || native.allowed()
+// Monthly and yearly bills use the original YYYY-MM paid keys. Biweekly
+// bills use YYYY-MM-DD so each occurrence can be paid independently.
+function occurrences(p,m){
+  if(m<p.start)return []
+  if(p.frequency==='yearly' && m.slice(5)!==p.start.slice(5))return []
+  if(p.frequency!=='biweekly')return [m]
+  const elapsed=dayNumber(date(m))-dayNumber(due(p,p.start))
+  const first=m===p.start?p.day:1+(14-elapsed%14)%14
+  const keys=[]
+  for(let d=first;d<=days(m);d+=14)keys.push(m+'-'+pad(d))
+  return keys
+}
+function repeatLabel(p){
+  if(p.frequency==='biweekly')return 'Every 2 weeks'
+  if(p.frequency==='yearly')return 'Yearly on '+fmt(due(p,p.start))
+  return 'Monthly on the '+ordinal(p.day)
+}
 const paid = (p,m) => p.paid.includes(m)
 let payments = JSON.parse(native ? native.read() : localStorage.getItem('payments')||'[]')
 let month=current(), showPaid=false, calendar=false, selected=0, draft=null, detail=null, screen='home'
+let detailKey=''
 let lastToday=dayNumber(new Date()), timer
 function toast(text){
   clearTimeout(timer); $('#toast').textContent=text
@@ -76,6 +96,15 @@ function sheet(title,content){
   overlay.innerHTML=`<section class="sheet" role="dialog" aria-modal="true" aria-label="${escapeText(title)}"><div class="handle"></div>
     <div class="between"><h2>${escapeText(title)}</h2>${btn('close','Close',icon('close',20),'circle')}</div>${content}</section>`
   overlay.hidden=false
+  fitAmount()
+  const heading=$('.sheet h2')
+  if(heading.scrollHeight>heading.clientHeight+1){
+    const more=document.createElement('button')
+    more.className='link expand'
+    more.textContent='Show full name'
+    more.onclick=()=>{heading.classList.add('expanded');more.remove()}
+    heading.parentElement.after(more)
+  }
 }
 function status(p,m){
   const diff=dayNumber(due(p,m))-dayNumber(new Date())
@@ -90,7 +119,7 @@ function item(p,m,sub,meta){
   return btn('detail:'+p.id+':'+m, p.name+', '+money(p.cents)+', '+(sub||text),`${symbol(p)}
     <span class="grow"><span class="name">${escapeText(p.name)}</span>
     <small>${sub||('Due '+fmt(due(p,m))+(p.enabled?icon('bell',13):''))}</small></span>
-    <span class="price end">${money(p.cents)}<small class="${meta?'soon':tone}">${meta||text}</small></span>`,'item row')
+    <span class="price end">${money(p.cents)}<small class="${meta?'soon':tone}">${meta||text}</small></span>`,'item row'+(money(p.cents).length>10||document.documentElement.classList.contains('large')?' wide':''))
 }
 function empty(title,hint){
   return `<section class="empty">${$('#empty').innerHTML}<h2>${title}</h2><p>${hint}</p></section>`
@@ -102,23 +131,54 @@ function monthGrid(list){
   let html=`<div class="week">${['Su','Mo','Tu','We','Th','Fr','Sa'].map(s=>'<small>'+s+'</small>').join('')}`
   html+='<span></span>'.repeat(date(month).getDay())
   for(let d=1;d<=days(month);d++){
-    const here=list.filter(p=>due(p,month).getDate()===d)
-    const dots=here.slice(0,4).map(p=>`<i style="background:${p.color}"></i>`).join('')
+    const here=list.filter(row=>row.when.getDate()===d)
+    const dots=here.slice(0,4).map(({p})=>`<i style="background:${p.color}"></i>`).join('')
     const today=month===current() && d===new Date().getDate()
     html+=btn('select:'+d,fmt(date(month,d))+', '+here.length+' payments',d+'<span class="bubbles center">'+dots+'</span>',selected===d?'selected':today?'current':'')
   }
   return html+'</div>'
 }
+function updateBanner(){
+  const tag=native?native.available():''
+  return tag?btn('download','Download update','Download WIMPD '+escapeText(tag)+icon('right',19),'notice update'):''
+}
+function settings(){
+  const version=native?native.version():'1.1.0'
+  sheet('Settings',`<section class="preferences">
+    <h3>Reminder sound</h3>
+    <p>Listen to WIMPD’s ding or choose another sound in Android.</p>
+    ${btn('preview','Preview ding','Preview ding','secondary')}
+    ${btn('soundSettings','Android notification settings','Android notification settings','link')}
+    <h3>WIMPD ${escapeText(version)}</h3>
+    <p>WIMPD checks GitHub for updates when you open the app, up to once every 12 hours. Your payments stay on this device.</p>
+    <div id="release">${updateBanner()}</div>
+    ${btn('check','Check for updates','Check for updates','secondary')}
+    <p id="feedback" role="status"></p>
+    </section>`)
+}
+function updateResult(ok,manual){
+  if($('#release'))$('#release').innerHTML=updateBanner()
+  if($('#banner'))$('#banner').innerHTML=updateBanner()
+  if(manual && $('#feedback')){
+    $('[data-action=check]').disabled=false
+    $('#feedback').textContent=!ok?'Couldn’t reach a public release. Try again later.':
+      native.available()?'Open the APK after downloading and approve the update in Android.':'You’re up to date.'
+  }
+}
 function home(reset=false){
-  close();screen='home';draft=detail=null
-  const list=payments.filter(p=>p.start<=month).sort((a,b)=>due(a,month)-due(b,month))
-  const toPay=list.filter(p=>!paid(p,month))
-  let rows=list.filter(p=>paid(p,month)===showPaid)
-  if(calendar && selected) rows=rows.filter(p=>due(p,month).getDate()===selected)
+  close();page.classList.remove('full');screen='home';draft=detail=null
+  const list=[]
+  for(const p of payments){
+    for(const key of occurrences(p,month))list.push({p,key,when:due(p,key),done:paid(p,key)})
+  }
+  list.sort((a,b)=>a.when-b.when)
+  const toPay=list.filter(row=>!row.done)
+  const visible=list.filter(row=>row.done===showPaid)
+  const rows=selected?visible.filter(row=>row.when.getDate()===selected):visible
   let missing=''
   if(!rows.length){
     if(selected) missing='<p>No '+(showPaid?'paid':'unpaid')+' bills on this day.</p>'
-    else if(!payments.length) missing=empty('No payments yet','Add your first monthly payment to track due dates and reminders.')
+    else if(!payments.length) missing=empty('No payments yet','Add your first payment to track due dates and reminders.')
     else if(showPaid) missing=empty('No paid bills yet','Tap a payment and mark it paid to see it here.')
     else if(!list.length) missing=empty('Nothing scheduled','There are no payments for '+monthLabel(month)+'.')
     else missing=empty('All paid up','You’ve covered every payment for '+monthLabel(month)+'.')
@@ -127,16 +187,17 @@ function home(reset=false){
   if(month===current()&&!showPaid){
     for(const p of payments){
       let m=p.start
-      while(m<month && paid(p,m)) m=shift(m,1)
+      while(m<month && occurrences(p,m).every(key=>paid(p,key))) m=shift(m,1)
       if(m<month && (!earlier||m<earlier)) earlier=m
     }
   }
   page.innerHTML=`<header class="between">
     <div class="brand center">${logo}WIMPD</div>
-    ${btn('reminders','Reminders',icon('bell',23),'circle'+(payments.some(p=>p.enabled)?' dot':''))}
+    <div class="row">${btn('settings','Settings',icon('settings'),'circle')}${btn('reminders','Reminders',icon('bell',23),'circle'+(payments.some(p=>p.enabled)?' dot':''))}</div>
     </header>
+    <div id="banner">${updateBanner()}</div>
     <section class="hero">${$('#art').innerHTML}
-      <div class="label">${icon('calendar',16)} Monthly payments</div>
+      <div class="label">${icon('calendar',16)} Payment schedule</div>
       <h1>${fmt(date(month),{month:'long'})} <span>${month.slice(0,4)}</span></h1>
       <div class="row arrows">
       ${btn('prev','Previous month',icon('left',20))}${btn('next','Next month',icon('right',20))}
@@ -149,15 +210,16 @@ function home(reset=false){
     </div>
     ${payments.some(p=>p.enabled)?warning():''}
     ${earlier?btn('earlier:'+earlier,'View earlier bills','Unpaid bills in '+monthLabel(earlier)+icon('right',18),'notice'):''}
-    ${calendar?monthGrid(list.filter(p=>paid(p,month)===showPaid)):''}
+    ${calendar?monthGrid(visible):''}
     ${selected?'<div class="between dateheading"><h2>'+fmt(date(month,selected))+'</h2>'+btn('select:0','All dates','All dates','link')+'</div>':''}
-    ${rows.map(p=>item(p,month)).join('')||missing}
+    ${rows.map(({p,key})=>item(p,key)).join('')||missing}
     <footer>${btn('add','Add payment',icon('plus',23)+'Add payment','primary')}</footer>`
   $('#curves').innerHTML=Array.from({length:29},(_,i)=>`<path d="M${60+i*5} 190 Q${255+i*2} ${143-i*3} 390 ${78-i*5}"/>`).join('')
-  if(reset) window.scrollTo(0,0)
+  if(reset) page.scrollTo(0,0)
 }
 function showDetails(p,m){
   detail=p
+  detailKey=m
   const [text,tone]=status(p,m)
   const reminders=p.enabled?p.alerts.map(leadName).join(', ')+' at '+clock(p.time):'Off'
   const line=(key,value)=>`<div class="between"><span class="muted">${key}</span><span class="end">${value}</span></div>`
@@ -165,24 +227,27 @@ function showDetails(p,m){
     <div class="details">
     ${line('Due date',fmt(due(p,m),{month:'short',day:'numeric',year:'numeric'}))}
     ${line('Status','<span class="'+tone+'">'+text+'</span>')}
-    ${line('Repeats','Monthly on the '+ordinal(p.day))}
+    ${line('Repeats',repeatLabel(p))}
     ${line('Reminders',reminders)}</div>
     ${btn('toggle:'+m,paid(p,m)?'Mark unpaid':'Mark paid',icon('check')+(paid(p,m)?'Mark unpaid':'Mark paid'),'primary')}
     <div class="row">${btn('edit','Edit payment',icon('edit',18)+'Edit','secondary')+btn('remove','Delete payment',icon('trash',18)+'Delete','secondary danger')}</div>`)
 }
 function reminders(){
-  close();screen='reminders'
+  close();page.classList.add('full');screen='reminders'
   const now=new Date(), alerts=[]
   for(const p of payments.filter(p=>p.enabled)){
     for(const lead of p.alerts){
       let m=p.start>current()?p.start:current()
-      while(true){
-        const t=due(p,m)
-        t.setDate(t.getDate()-lead)
-        t.setHours(+p.time.slice(0,2),+p.time.slice(3),0,0)
-        if(t>now && !paid(p,m)){
-          alerts.push({p,m,t,lead})
-          break
+      findNext: while(true){
+        for(const key of occurrences(p,m)){
+          if(paid(p,key))continue
+          const t=due(p,key)
+          t.setDate(t.getDate()-lead)
+          t.setHours(+p.time.slice(0,2),+p.time.slice(3),0,0)
+          if(t>now){
+            alerts.push({p,m:key,t,lead})
+            break findNext
+          }
         }
         m=shift(m,1)
       }
@@ -202,6 +267,7 @@ function createDraft(){
 }
 function editor(p){
   close()
+  page.classList.remove('full')
   screen='edit'
   draft=p?JSON.parse(JSON.stringify(p)):createDraft()
   const d=draft
@@ -209,16 +275,28 @@ function editor(p){
     <header class="row">${btn('back','Back',icon('back'),'circle')}<h1>${p?'Edit payment':'Add payment'}</h1></header>
     <div class="box"><label for="name" class="caption">Payment name</label>
       <div class="row">${btn('pickIcon','Choose icon',symbol(d),'pick')}
-        <input id="name" class="grow" placeholder="e.g. SoFi loan" maxlength="60" autocomplete="off" value="${escapeText(d.name)}">
+        <input id="name" class="grow" placeholder="e.g. Phone bill" maxlength="60" autocomplete="off" value="${escapeText(d.name)}">
       </div>
     </div>
     <div class="columns">
       <label class="field"><span>Amount</span><div class="amount"><b>$</b>
         <input id="amount" type="text" inputmode="decimal" maxlength="12" placeholder="0.00" value="${p?(d.cents/100).toFixed(2):''}"></div></label>
-      <div class="field"><span>Due every month</span>
-        ${btn('pickDay','Choose due day',ordinal(d.day)+icon('down',18),'control')}</div>
+      <label class="field"><span>Repeats</span>
+        <select id="frequency">
+          <option value="monthly">Monthly</option>
+          <option value="biweekly">Every 2 weeks</option>
+          <option value="yearly">Yearly</option>
+        </select></label>
     </div>
-    <div id="first"></div>
+    <div id="monthly" class="columns">
+      <div class="field"><span>Due day</span>
+        ${btn('pickDay','Choose due day',ordinal(d.day)+icon('down',18),'control')}</div>
+      <div id="first"></div>
+    </div>
+    <div id="anchor" hidden>
+      <label class="field"><span>First due date</span><input id="firstDate" type="date" min="1900-01-01" max="2199-12-31"></label>
+    </div>
+    <small id="scheduleHint" class="hint"></small>
     <div class="box"><span class="caption">Payment color</span><div class="colors"></div></div>
     <div class="between divider"><div class="row">${icon('bell',21)}<h2 style="font-size:18px">Reminders</h2></div>
       <button type="button" role="switch" aria-label="Reminders" class="switch" data-action="switch" aria-checked="${d.enabled}"></button></div>
@@ -231,22 +309,50 @@ function editor(p){
     <footer><button class="primary" type="submit">${p?'Save changes':'Save payment'}</button></footer>
   </form>`
   $('#form').onsubmit=e=>{e.preventDefault();save()}
+  d.frequency=d.frequency||'monthly'
+  $('#frequency').value=d.frequency
+  $('#frequency').onchange=()=>{
+    d.frequency=$('#frequency').value
+    if(d.frequency!=='monthly') d.day=due(d,d.start).getDate()
+    updateDay()
+  }
+  $('#firstDate').onchange=e=>{
+    if(!e.target.validity.valid || !e.target.value)return
+    d.start=e.target.value.slice(0,7)
+    d.day=+e.target.value.slice(8)
+    updateDay()
+  }
   updateColor()
   updateDay()
   updateAlerts()
-  window.scrollTo(0,0)
+  page.scrollTo(0,0)
 }
 function updateDay(){
   const d=draft
   $('[data-action=pickDay]').innerHTML=ordinal(d.day)+icon('down',18)
-  const m=current(), next=shift(m,1)
-  const canChange=!detail && (d.start===m||d.start===next)
-  const option=v=>`<option value="${v}" ${v===d.start?'selected':''}>${fmt(due(d,v),{month:'short',day:'numeric',year:'numeric'})}</option>`
-  $('#first').innerHTML=(canChange?
-    `<label class="field"><span>First due date</span><select id="start">${option(m)+option(next)}</select></label>`:
-    `<small class="hint">${detail?'Changes apply to this recurring payment.':'Starts '+monthLabel(d.start)}</small>`)+
-    (d.day>28?'<small class="hint">Uses the last day of shorter months.</small>':'')
-  if($('#start')) $('#start').onchange=e=>{d.start=e.target.value}
+  const monthly=d.frequency==='monthly'
+  $('#monthly').hidden=!monthly
+  $('#anchor').hidden=monthly
+  let hint=''
+  if(monthly){
+    const options=[...new Set([d.start,current(),shift(current(),1)])].sort()
+    $('#first').innerHTML=`<label class="field"><span>Starts</span><select id="start">${options.map(v=>
+      `<option value="${v}" ${v===d.start?'selected':''}>${fmt(date(v),{month:'short',year:'numeric'})}</option>`).join('')}</select></label>`
+    $('#start').onchange=e=>{d.start=e.target.value}
+    if(d.day>28)hint='Uses the last day of shorter months.'
+  }else{
+    const first=due(d,d.start)
+    $('#firstDate').value=isoDate(first)
+    if(d.frequency==='biweekly'){
+      const preview=[0,14,28].map(n=>fmt(date(d.start,d.day+n)))
+      hint='Every 14 days · '+preview.join(', ')+'.'
+    }else{
+      hint='Every year on '+fmt(first)+'.'
+      if(d.start.endsWith('-02') && d.day===29)hint+=' Uses Feb 28 in non-leap years.'
+    }
+  }
+  $('#scheduleHint').textContent=[hint,detail?'Edits apply to the entire schedule.':''].filter(Boolean).join(' ')
+  $('#scheduleHint').hidden=!$('#scheduleHint').textContent
 }
 function updateColor(){
   const names=['Violet','Blue','Teal','Green','Gold','Orange','Coral','Pink']
@@ -272,15 +378,26 @@ function save(){
     $('#amount').focus();return toast('Enter an amount like 65.00')
   }
   d.cents=Math.round(Number(amount)*100)
+  if(d.frequency!=='monthly' && (!$('#firstDate').value || !$('#firstDate').validity.valid)){
+    return toast('Choose a valid first due date')
+  }
   const time=$('#time').value
   if(d.enabled&&!d.alerts.length)return toast('Select at least one reminder')
   if(d.enabled&&!time)return toast('Choose a reminder time')
   d.time=time||'09:00'
+  if(detail && (detail.frequency==='biweekly')!==(d.frequency==='biweekly')){
+    // Carry paid status over only when the same date is still scheduled.
+    d.paid=detail.paid.map(key=>isoDate(due(detail,key))).filter(day=>
+      occurrences(d,day.slice(0,7)).some(key=>isoDate(due(d,key))===day))
+      .map(day=>d.frequency==='biweekly'?day:day.slice(0,7))
+  }
   const next=detail?payments.map(p=>p.id===d.id?d:p):payments.concat(d)
   const ask=d.enabled&&!allowed()
   if(!persist(next))return
-  if(!detail || month<d.start)month=d.start
-  selected=0;showPaid=paid(d,month)
+  month=detail?detailKey.slice(0,7):d.start
+  if(!occurrences(d,month).length)month=d.start
+  selected=0
+  showPaid=!!detail && occurrences(d,month).includes(detailKey) && paid(d,detailKey)
   const change=!!detail
   home(true);toast(change?'Changes saved':'Payment added')
   if(ask)native.ask()
@@ -302,7 +419,9 @@ function goBack(){
 function openPayment(id,m){
   const p=payments.find(p=>p.id===id)
   if(!p)return
-  month=m;selected=0;showPaid=paid(p,m);home(true);showDetails(p,m)
+  const target=m.slice(0,7)
+  if(!occurrences(p,target).includes(m))return
+  month=target;selected=0;showPaid=paid(p,m);home(true);showDetails(p,m)
 }
 function onWake(){
   const today=dayNumber(new Date())
@@ -328,21 +447,29 @@ document.addEventListener('click',e=>{
     case 'view':calendar=!calendar;selected=0;home();break
     case 'select':selected=selected===n?0:n;home();break
     case 'add':editor(null);break
-    case 'reminders':reminders();window.scrollTo(0,0);break
+    case 'settings':settings();break
+    case 'preview':if(native)native.preview();break
+    case 'soundSettings':if(native)native.soundSettings();break
+    case 'download':if(native)native.download();break
+    case 'check':
+      if(native){target.disabled=true;$('#feedback').textContent='Checking…';native.check()}
+      break
+    case 'reminders':reminders();page.scrollTo(0,0);break
     case 'enable':if(native)native.ask();break
     case 'detail':showDetails(payments.find(p=>p.id===value),m);break
     case 'toggle':{
+      const label=fmt(due(detail,value))
       const was=paid(detail,value)
       const months=was?detail.paid.filter(v=>v!==value):detail.paid.concat(value)
       if(persist(payments.map(p=>p===detail?{...p,paid:months}:p))){
         close();if(screen==='reminders')reminders();else home()
-        toast(was?'Marked unpaid':'Marked paid for '+monthLabel(value))
+        toast(was?'Marked unpaid':'Marked paid for '+label)
       }
       break
     }
     case 'edit':editor(detail);break
     case 'remove':
-      sheet('Delete payment?',`<p>Remove ${escapeText(detail.name)} for every month, including its reminders and paid history?</p>
+      sheet('Delete payment?',`<p>Remove ${escapeText(detail.name)} for all dates, including its reminders and paid history?</p>
         <div class="row">${btn('close','Cancel','Cancel','secondary')+btn('confirm','Confirm deletion','Delete','secondary danger')}</div>`)
       break
     case 'confirm':
@@ -359,7 +486,7 @@ document.addEventListener('click',e=>{
     case 'icon':draft.icon=value;updateColor();close();break
     case 'switch':
       draft.enabled=!draft.enabled;updateAlerts()
-      if(draft.enabled)window.scrollTo(0,document.body.scrollHeight)
+      if(draft.enabled)page.scrollTo(0,page.scrollHeight)
       break
     case 'lead':
       draft.alerts=draft.alerts.includes(n)?draft.alerts.filter(v=>v!==n):draft.alerts.concat(n).sort((a,b)=>b-a)
@@ -379,5 +506,30 @@ document.addEventListener('click',e=>{
   }
 })
 document.addEventListener('keydown',e=>{if(e.key==='Escape')goBack()})
+function fitAmount(){
+  const amount=$('.sheet .money')
+  if(!amount)return
+  amount.style.removeProperty('font-size')
+  if(amount.scrollWidth>amount.clientWidth && amount.clientWidth>0){
+    const size=parseFloat(getComputedStyle(amount).fontSize)
+    amount.style.setProperty('font-size',Math.floor(size*amount.clientWidth/amount.scrollWidth)+'px','important')
+  }
+}
+function adjustLayout(){
+  const probe=document.createElement('span')
+  probe.style.cssText='position:fixed;visibility:hidden;white-space:nowrap'
+  probe.textContent='0000000000'
+  document.body.appendChild(probe)
+  const large=probe.getBoundingClientRect().width>Math.min(116,innerWidth*.32)
+  probe.remove()
+  document.documentElement.classList.toggle('large',large)
+  for(const row of document.querySelectorAll('.item')){
+    row.classList.toggle('wide',large || row.querySelector('.price').firstChild.textContent.length>10)
+  }
+  fitAmount()
+  if(document.activeElement.tagName==='INPUT')document.activeElement.scrollIntoView({block:'center'})
+}
+window.addEventListener('resize',adjustLayout)
+document.fonts.ready.then(adjustLayout)
 setInterval(()=>{if(dayNumber(new Date())!==lastToday)onWake()},60000)
 home()

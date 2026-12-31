@@ -14,9 +14,13 @@ import java.io.*;
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net/";
     private WebView web;
+    private Updates updates;
+    private boolean checking;
+    private boolean manualCheck;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        updates = new Updates(this);
         ReminderReceiver.createChannel(this);
         FrameLayout root = new FrameLayout(this);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -69,7 +73,59 @@ public final class MainActivity extends Activity {
         web.loadUrl(ORIGIN + "index.html");
     }
 
+    private void checkUpdates(boolean manual) {
+        if (!manual && !updates.due()) return;
+        manualCheck |= manual;
+        if (checking) return;
+        checking = true;
+        new Thread(() -> {
+            boolean success;
+            try {
+                updates.check();
+                success = true;
+            } catch (IOException | JSONException | SecurityException e) {
+                success = false;
+            }
+            final boolean ok = success;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                checking = false;
+                web.evaluateJavascript("window.updateResult && window.updateResult(" + ok + "," + manualCheck + ")", null);
+                manualCheck = false;
+            });
+        }, "WimpdReleaseCheck").start();
+    }
+
     private final class Payments {
+        @JavascriptInterface public String available() { return updates.available(); }
+        @JavascriptInterface public String version() { return updates.installed; }
+        @JavascriptInterface public void check() { runOnUiThread(() -> checkUpdates(true)); }
+        @JavascriptInterface public void download() {
+            runOnUiThread(() -> {
+                String url = updates.download();
+                if (url.isEmpty()) return;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+                } catch (android.content.ActivityNotFoundException e) {
+                    web.evaluateJavascript("toast('No browser available')", null);
+                }
+            });
+        }
+        @JavascriptInterface public void preview() {
+            runOnUiThread(() -> {
+                android.media.MediaPlayer ding = android.media.MediaPlayer.create(MainActivity.this, R.raw.wimpd_ding);
+                if (ding == null) return;
+                ding.setOnCompletionListener(android.media.MediaPlayer::release);
+                ding.setOnErrorListener((player, what, extra) -> { player.release(); return true; });
+                ding.start();
+            });
+        }
+        @JavascriptInterface public void soundSettings() {
+            runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, ReminderReceiver.channelId(MainActivity.this))));
+        }
+
         @JavascriptInterface public String read() {
             return ReminderReceiver.store(MainActivity.this).getString("data", "[]");
         }
@@ -107,6 +163,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         refresh();
+        checkUpdates(false);
     }
 
     private void refresh() {
@@ -128,7 +185,7 @@ public final class MainActivity extends Activity {
     private void openPayment() {
         String id = getIntent().getStringExtra("payment");
         String month = getIntent().getStringExtra("month");
-        if (id == null || month == null || !month.matches("20[0-9]{2}-(0[1-9]|1[0-2])")) return;
+        if (id == null || month == null || !month.matches("[12][0-9]{3}-(0[1-9]|1[0-2])(-[0-9]{2})?")) return;
         web.evaluateJavascript("window.openPayment && window.openPayment(" +
                 JSONObject.quote(id) + "," + JSONObject.quote(month) + ")", null);
         getIntent().removeExtra("payment");

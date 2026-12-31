@@ -25,7 +25,7 @@ def check(page):
 
     assert page.get_by_text("No payments yet").is_visible()
     for i, (name, amount, day, icon) in enumerate([
-            ("Mortgage", "1800", 1, "home"), ("SoFi", "239.95", 14, "school"),
+            ("Mortgage", "1800", 1, "home"), ("Tuition", "239.95", 14, "school"),
             ("Car loan", "350", 22, "car"), ("Phone bill", "68.00", 31, "phone")]):
         click("add")
         page.fill("#name", name)
@@ -50,13 +50,13 @@ def check(page):
     click("select:14")
     assert page.locator(".item").count() == 1
     click("view")
-    page.get_by_text("SoFi", exact=True).click()
+    page.get_by_text("Tuition", exact=True).click()
     page.get_by_label("Mark paid").click()
     click("paid")
-    assert page.get_by_text("SoFi", exact=True).is_visible()
+    assert page.get_by_text("Tuition", exact=True).is_visible()
     click("next")
     click("pending")
-    assert page.get_by_text("SoFi", exact=True).is_visible()
+    assert page.get_by_text("Tuition", exact=True).is_visible()
     assert page.get_by_text("Due Feb 28").is_visible()
     click("today")
     click("reminders")
@@ -64,15 +64,98 @@ def check(page):
     assert page.get_by_text("14 days before").is_visible()
     page.locator(".item").first.click()
     click("edit")
-    page.fill("#name", 'SoFi <auto>')
+    page.fill("#name", 'Tuition <auto>')
     save()
-    page.get_by_text("SoFi <auto>", exact=True).click()
+    page.get_by_text("Tuition <auto>", exact=True).click()
     click("remove")
     click("confirm")
     assert page.locator(".item").count() == 3
     for width in (320, 360, 412, 520):
         page.set_viewport_size({"width": width, "height": 680})
         assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    # Records saved by version 1.0 have no frequency field.
+    page.evaluate("payments.forEach(p=>delete p.frequency);persist(payments)")
+    page.reload()
+    assert page.locator(".item").count() == 3
+    click("add")
+    page.fill("#name", "Fortnight")
+    page.fill("#amount", "29.05")
+    page.select_option("#frequency", "biweekly")
+    page.fill("#firstDate", "2026-01-01")
+    click("switch")
+    save()
+    page.reload()
+    bills = page.locator(".item").filter(has_text="Fortnight")
+    assert bills.count() == 3
+    assert [f"Jan {i}" in row.inner_text() for row, i in zip(bills.all(), (1,15,29))] == [True]*3
+    bills.nth(1).click()
+    page.get_by_label("Mark paid").click()
+    assert bills.count() == 2
+    click("paid")
+    assert bills.count() == 1 and "Jan 15" in bills.first.inner_text()
+    click("pending")
+    click("next")
+    assert bills.count() == 2 and "Feb 12" in bills.first.inner_text()
+    click("today")
+    click("reminders")
+    assert "Jan 22" in bills.first.inner_text()  # 7 days before Jan 29, skipping Jan 15
+    click("back")
+    click("add")
+    page.fill("#name", "W"*60)
+    page.fill("#amount", "999999999.99")
+    page.select_option("#frequency", "yearly")
+    page.fill("#firstDate", "2026-01-31")
+    save()
+    long_bill = page.locator(".item").filter(has_text="W"*60)
+    assert long_bill.count() == 1
+    click("next")
+    assert long_bill.count() == 0
+    page.evaluate("changeMonth('2027-01')")
+    assert long_bill.count() == 1
+    click("today")
+
+    def fits():
+        problems = page.evaluate("""() => {
+          const targets = 'main, .sheet, .row, .between, .columns, .week, .tabs, button, footer, .money, .price, h1'
+          const issues = [...document.querySelectorAll(targets)].filter(e=>
+            e.clientWidth && e.scrollWidth > e.clientWidth + 2).map(e=>e.className)
+          const active = document.querySelector('#overlay:not([hidden])') || document.querySelector('main')
+          const bottom = document.querySelector('footer')
+          if(bottom && getComputedStyle(bottom).position==='fixed' &&
+            bottom.getBoundingClientRect().top < document.querySelector('main').getBoundingClientRect().bottom-1) issues.push('footer')
+          const controls = [...active.querySelectorAll('button:not(footer button), input, select')].map(e=>e.getBoundingClientRect())
+            .filter(r=>r.width && r.height)
+          for (const [i,r] of controls.entries()) {
+            for (const b of controls.slice(i+1)) {
+              if (Math.min(r.right,b.right)>Math.max(r.left,b.left)+1 &&
+                  Math.min(r.bottom,b.bottom)>Math.max(r.top,b.top)+1) issues.push('overlap '+i)
+            }
+          }
+          return issues
+        }""")
+        assert not problems, problems
+
+    for width,height,zoom in ((320,568,100),(360,640,150),(320,580,200),(640,330,130)):
+        page.set_viewport_size({"width":width,"height":height})
+        page.evaluate("scale=>{document.documentElement.style.fontSize=scale+'%'; adjustLayout();home(true)}", zoom)
+        fits()
+        page.evaluate("showDetails(payments[payments.length-1],month)")
+        fits()
+        page.evaluate("editor(detail)")
+        fits()
+        page.evaluate("settings()")
+        fits()
+    page.evaluate("close();document.documentElement.style.fontSize='100%';adjustLayout();home(true)")
+    page.set_viewport_size({"width":360,"height":640})
+    click("add")
+    page.focus("#amount")
+    page.set_viewport_size({"width":360,"height":268})
+    page.wait_for_function("()=>document.querySelector('#amount').getBoundingClientRect().bottom<=innerHeight")
+    fits()
+    page.evaluate("home(true)")
+    click("settings")
+    assert page.get_by_label("Preview ding").is_visible()
+    assert page.get_by_label("Check for updates").is_visible()
     assert not errors, errors
     print("Payment, calendar, reminder and layout checks passed")
 

@@ -11,6 +11,35 @@ final class Schedule {
         return month.atDay(Math.min(day, month.lengthOfMonth()));
     }
 
+    final String frequency;
+    final YearMonth start;
+    final int day;
+
+    Schedule(String frequency, YearMonth start, int day) {
+        this.frequency = frequency;
+        this.start = start;
+        this.day = day;
+    }
+
+    // Existing monthly records store paid status by month. A biweekly bill
+    // can occur three times in one month, so it needs the complete date.
+    String paymentKey(LocalDate date) {
+        return frequency.equals("biweekly") ? date.toString() : YearMonth.from(date).toString();
+    }
+
+    List<LocalDate> dates(YearMonth month) {
+        if (month.isBefore(start)) return Collections.emptyList();
+        if (frequency.equals("yearly") && month.getMonth() != start.getMonth()) {
+            return Collections.emptyList();
+        }
+        if (!frequency.equals("biweekly")) return Collections.singletonList(due(month, day));
+        long delta = due(start, day).toEpochDay() - month.atDay(1).toEpochDay();
+        int first = month.equals(start) ? day : 1 + (int) Math.floorMod(delta, 14L);
+        List<LocalDate> result = new ArrayList<>(3);
+        for (int d = first; d <= month.lengthOfMonth(); d += 14) result.add(month.atDay(d));
+        return result;
+    }
+
     static final class Alert {
         final String id;
         final LocalDate due;
@@ -41,14 +70,14 @@ final class Schedule {
     }
 
     // Start from the due month, not the alert month. Leads can cross a year boundary.
-    static Alert next(String id, int day, YearMonth start, Set<String> paid, int lead,
+    Alert next(String id, Set<String> paid, int lead,
                       LocalTime time, LocalDate today, ZoneId zone, Set<String> sent) {
         YearMonth month = YearMonth.from(today.plusDays(lead));
         if (month.isBefore(start)) month = start;
         while (true) {
-            LocalDate due = due(month, day);
-            LocalDate date = due.minusDays(lead);
-            if (!date.isBefore(today) && !paid.contains(month.toString())) {
+            for (LocalDate due : dates(month)) {
+                LocalDate date = due.minusDays(lead);
+                if (date.isBefore(today) || paid.contains(paymentKey(due))) continue;
                 Alert a = new Alert(id, due, date.atTime(time).atZone(zone), lead);
                 if (!sent.contains(a.key())) return a;
             }

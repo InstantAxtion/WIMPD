@@ -13,7 +13,7 @@ public final class ScheduleTest {
     }
 
     private static Schedule.Alert next(String today, int day, int offset, Set<String> paid, Set<String> sent) {
-        return Schedule.next("phone", day, YearMonth.of(2024, 1), paid, offset,
+        return new Schedule("monthly", YearMonth.of(2024, 1), day).next("phone", paid, offset,
                 LocalTime.of(9, 0), LocalDate.parse(today), ZONE, sent);
     }
 
@@ -36,6 +36,28 @@ public final class ScheduleTest {
         equal("2024-01-01", next("2023-03-01",1,0,Set.of(),Set.of()).due.toString());
         equal("2025-03-09T09:00-04:00[America/New_York]",next("2025-03-06",12,3,Set.of(),Set.of()).when.toString());
         equal("2025-11-02T09:00-05:00[America/New_York]",next("2025-10-29",5,3,Set.of(),Set.of()).when.toString());
+
+        Schedule annual = new Schedule("yearly", YearMonth.of(2024, 2), 29);
+        equal(List.of(),annual.dates(YearMonth.of(2024,3)));
+        equal(List.of(LocalDate.of(2025,2,28)),annual.dates(YearMonth.of(2025,2)));
+        equal(List.of(LocalDate.of(2028,2,29)),annual.dates(YearMonth.of(2028,2)));
+        equal(LocalDate.of(2027,2,28),annual.next("plan",Set.of("2026-02"),90,
+                LocalTime.NOON, LocalDate.of(2025,11,1),ZONE,Set.of()).due);
+        Schedule fortnight = new Schedule("biweekly", YearMonth.of(2025,12),18);
+        equal(List.of(LocalDate.of(2025,12,18)),fortnight.dates(YearMonth.of(2025,12)));
+        equal(List.of(LocalDate.of(2026,1,1),LocalDate.of(2026,1,15),LocalDate.of(2026,1,29)),
+                fortnight.dates(YearMonth.of(2026,1)));
+        equal(LocalDate.of(2026,1,15),fortnight.next("loan", Set.of("2026-01-01"),7,
+                LocalTime.NOON,LocalDate.of(2025,12,24),ZONE,Set.of()).due);
+        for(int i=0;i<800;i++){
+            LocalDate now=LocalDate.of(2025,12,1).plusDays(i);
+            LocalDate scan=LocalDate.of(2025,12,18);
+            int lead=i%91;
+            while(scan.isBefore(now.plusDays(lead))) scan=scan.plusDays(14);
+            Schedule.Alert a=fortnight.next("loan",Set.of(),lead,LocalTime.NOON,now,ZONE,Set.of());
+            equal(scan,a.due);
+            equal(scan.minusDays(lead),a.when.toLocalDate());
+        }
 
         // Compare the scheduler with a daily scan independent of its month selection.
         for (int i=0; i<800; i++) {
