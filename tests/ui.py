@@ -23,6 +23,8 @@ def check(page):
     def save():
         page.locator("footer .primary").click()
 
+    full_name = "When Is My Next Payment Due?"
+    assert page.locator("header").get_by_text(full_name, exact=True).is_visible()
     assert page.get_by_text("No payments yet").is_visible()
     for i, (name, amount, day, icon) in enumerate([
             ("Mortgage", "1800", 1, "home"), ("Tuition", "239.95", 14, "school"),
@@ -116,7 +118,7 @@ def check(page):
 
     def fits():
         problems = page.evaluate("""() => {
-          const targets = 'main, .sheet, .row, .between, .columns, .week, .tabs, button, footer, .money, .price, h1'
+          const targets = 'header, .full-name, .brand, main, .sheet, .row, .between, .columns, .week, .tabs, button, footer, .money, .price, h1'
           const issues = [...document.querySelectorAll(targets)].filter(e=>
             e.clientWidth && e.scrollWidth > e.clientWidth + 2).map(e=>e.className)
           const active = document.querySelector('#overlay:not([hidden])') || document.querySelector('main')
@@ -139,11 +141,19 @@ def check(page):
         page.set_viewport_size({"width":width,"height":height})
         page.evaluate("scale=>{document.documentElement.style.fontSize=scale+'%'; adjustLayout();home(true)}", zoom)
         fits()
+        assert page.locator("header .full-name").inner_text() == full_name
+        assert page.evaluate("""() => {
+          const title = document.querySelector('header .full-name').getBoundingClientRect()
+          const icons = document.querySelector('header .row').getBoundingClientRect()
+          return title.bottom <= document.querySelector('.hero').getBoundingClientRect().top &&
+            (title.top >= icons.bottom || title.right <= icons.left)
+        }""")
         page.evaluate("showDetails(payments[payments.length-1],month)")
         fits()
         page.evaluate("editor(detail)")
         fits()
         page.evaluate("settings()")
+        assert page.locator(".preferences").get_by_text(full_name, exact=True).is_visible()
         fits()
     page.evaluate("close();document.documentElement.style.fontSize='100%';adjustLayout();home(true)")
     page.set_viewport_size({"width":360,"height":640})

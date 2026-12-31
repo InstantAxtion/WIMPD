@@ -1,6 +1,7 @@
 'use strict'
 const $ = s => document.querySelector(s)
 const native = window.Wimpd
+const fullName = 'When Is My Next Payment Due?'
 const page = $('#page'), overlay = $('#overlay')
 const escapeText = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
 const colors = ['#b69aff','#72afff','#6ee2d1','#8bd982','#f7ce70','#ff9e6a','#ff808b','#fa93cf']
@@ -143,13 +144,14 @@ function updateBanner(){
   return tag?btn('download','Download update','Download WIMPD '+escapeText(tag)+icon('right',19),'notice update'):''
 }
 function settings(){
-  const version=native?native.version():'1.1.0'
+  const version=native?native.version():'1.1.1'
   sheet('Settings',`<section class="preferences">
     <h3>Reminder sound</h3>
     <p>Listen to WIMPD’s ding or choose another sound in Android.</p>
     ${btn('preview','Preview ding','Preview ding','secondary')}
     ${btn('soundSettings','Android notification settings','Android notification settings','link')}
     <h3>WIMPD ${escapeText(version)}</h3>
+    <p class="full-name">${fullName}</p>
     <p>WIMPD checks GitHub for updates when you open the app, up to once every 12 hours. Your payments stay on this device.</p>
     <div id="release">${updateBanner()}</div>
     ${btn('check','Check for updates','Check for updates','secondary')}
@@ -191,9 +193,10 @@ function home(reset=false){
       if(m<month && (!earlier||m<earlier)) earlier=m
     }
   }
-  page.innerHTML=`<header class="between">
+  page.innerHTML=`<header class="app-header">
     <div class="brand center">${logo}WIMPD</div>
     <div class="row">${btn('settings','Settings',icon('settings'),'circle')}${btn('reminders','Reminders',icon('bell',23),'circle'+(payments.some(p=>p.enabled)?' dot':''))}</div>
+    <p class="full-name">${fullName}</p>
     </header>
     <div id="banner">${updateBanner()}</div>
     <section class="hero">${$('#art').innerHTML}

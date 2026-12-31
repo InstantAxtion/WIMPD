@@ -26,6 +26,18 @@ small{font-size:0.8125rem}
 .grow{flex:1;min-width:0}
 .end{text-align:right}
 header{min-height:76px}
+.app-header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:15px 0 17px;gap:4px 10px}
+.app-header .brand{justify-content:flex-start}
+.app-header .row{grid-column:2;grid-row:1 / 3}
+.full-name{font-size:.875rem;color:#c6baff;font-weight:550;overflow-wrap:anywhere}
+.preferences .full-name{margin:4px 0 8px}
+.large .app-header .row{grid-row:1}
+.large .app-header .full-name{grid-column:1 / -1}
+@media(max-width:379px){
+  .app-header .row{grid-row:1}
+  .app-header .full-name{grid-column:1 / -1}
+  .app-header{padding:9px 0 13px}
+}
 .brand{font-size:1.5625rem;font-weight:900;letter-spacing:-1.2px}
 .brand svg{margin-right:8px}
 .circle{position:relative;width:42px;height:42px;border-radius:50%;background:var(--panel);flex:none}
