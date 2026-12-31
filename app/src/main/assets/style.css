@@ -157,6 +157,10 @@ input::placeholder{color:#b49fa4}
 .pickgrid{display:grid;grid-template-columns:repeat(7,1fr);grid-gap:5px;margin:16px 0}
 .pickgrid button{background:var(--raised);border-radius:11px;height:44px;display:grid;place-items:center}
 .pickgrid .chosen{background:var(--coral);color:var(--ink)}
+.start-year{display:flex;align-items:center;gap:16px;margin-top:16px;color:var(--label)}
+.start-year select{flex:1;color:var(--text)}
+.sheet .pickgrid.month-picker{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:0}
+.month-picker button{height:auto;min-height:48px}
 .iconGrid{grid-template-columns:repeat(4,1fr);grid-gap:10px}
 .iconGrid button{height:54px}
 @media(max-width:359px){:root{--pad:14px}.item{padding:13px 10px}.price{font-size:0.875rem}.hero{padding:15px}.symbol{width:41px;height:41px}.row>*+*{margin-left:8px}}

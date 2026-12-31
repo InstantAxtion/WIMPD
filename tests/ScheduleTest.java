@@ -23,6 +23,13 @@ public final class ScheduleTest {
         equal(LocalDate.of(2025,4,30), Schedule.due(YearMonth.of(2025,4),31));
         equal(LocalDate.of(2025,5,31), Schedule.due(YearMonth.of(2025,5),31));
 
+        Schedule deferred = new Schedule("monthly", YearMonth.of(2027,5), 1);
+        equal(List.of(), deferred.dates(YearMonth.of(2027,4)));
+        Schedule.Alert first = deferred.next("loan", Set.of(), 3, LocalTime.of(9,0),
+                LocalDate.of(2026,12,30), ZONE, Set.of());
+        equal(LocalDate.of(2027,5,1), first.due);
+        equal(LocalDate.of(2027,4,28), first.when.toLocalDate());
+
         Schedule.Alert early = next("2025-12-25",1,7,Set.of(),Set.of());
         equal("2025-12-25",early.when.toLocalDate().toString());
         equal("2026-01-01",early.due.toString());

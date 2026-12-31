@@ -96,8 +96,47 @@ def check(page):
     assert page.locator(".unread").count() == 0
     click("reminders")
     assert names() == ["Phone bill"]
+    click("back")
+
+    # Start three months from December, then move the same bill five months out.
+    click("add")
+    page.fill("#name", "Deferred loan")
+    page.fill("#amount", "125")
+    click("pickStart")
+    assert page.locator("#startYear").input_value() == "2026"
+    assert page.locator(".month-picker button").count() == 12
+    page.select_option("#startYear", "2027")
+    page.get_by_role("button", name="March 2027").tap()
+    click("pickDay")
+    click("day:1")
+    assert "First due Mar 1, 2027" in page.locator("#scheduleHint").inner_text()
+    click("switch")
+    page.locator("footer .primary").click()
+    page.reload()
+    loan = page.locator(".item").filter(has_text="Deferred loan")
+    assert "Due Mar 1, 2027" in loan.inner_text()
+    loan.click()
+    click("edit")
+    click("pickStart")
+    assert page.locator(".month-picker .chosen").get_attribute("aria-label") == "March 2027"
+    page.select_option("#startYear", "2028")
+    click("close")
+    assert page.locator("#start").inner_text() == "Mar 2027"
+    click("pickStart")
+    page.get_by_role("button", name="May 2027").tap()
+    page.locator("footer .primary").click()
+    page.reload()
+    assert "Due May 1, 2027" in loan.inner_text()
+    click("view")
+    page.evaluate("changeMonth('2027-04')")
+    assert loan.count() == 0
+    swipe(page, ".week")
+    assert "Due May 1, 2027" in loan.inner_text()
+    click("reminders")
+    click("upcoming")
+    assert "Apr 28, 2027" in loan.inner_text()
     assert not errors, errors
-    print("Ordering, rollover, calendar, paid history, backup controls and unread badge passed")
+    print("Ordering, calendar, paid history, backups, unread badge and future monthly starts passed")
 
 
 if __name__ == "__main__":

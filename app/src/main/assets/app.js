@@ -68,6 +68,8 @@ const logo = `<svg width="36" height="36" viewBox="0 0 100 100" aria-hidden="tru
     <rect class="rim" x=".5" y=".5" width="99" height="99" rx="23" fill="none" stroke="white" stroke-opacity=".21"/>
   </svg>`;
 const pad = n => String(n).padStart(2,'0')
+const firstYear=1900, lastYear=2199
+const validMonth = m => m>=firstYear+'-01' && m<=lastYear+'-12'
 const monthOf = d => d.getFullYear()+'-'+pad(d.getMonth()+1)
 const current = () => monthOf(new Date())
 const date = (m,d=1) => new Date(+m.slice(0,4),+m.slice(5)-1,d,12)
@@ -182,7 +184,7 @@ function updateBanner(){
 }
 let backupBusy=false
 function settings(){
-  const version=native?native.version():'1.3.3'
+  const version=native?native.version():'1.3.4'
   sheet('Settings',`<section class="preferences">
     <h3>PDF backup</h3>
     <p>Save your payments, history and reminders in one PDF. Keep the original to restore after reinstalling. Anyone with the file can read it.</p>
@@ -438,10 +440,11 @@ function editor(p){
     <div id="monthly" class="columns">
       <div class="field"><span>Due day</span>
         ${btn('pickDay','Choose due day',ordinal(d.day)+icon('down',18),'control')}</div>
-      <div id="first"></div>
+      <div class="field"><span>Starts</span>
+        <button type="button" id="start" data-action="pickStart" class="control" aria-haspopup="dialog"></button></div>
     </div>
     <div id="anchor" hidden>
-      <label class="field"><span>First due date</span><input id="firstDate" type="date" min="1900-01-01" max="2199-12-31"></label>
+      <label class="field"><span>First due date</span><input id="firstDate" type="date" min="${firstYear}-01-01" max="${lastYear}-12-31"></label>
     </div>
     <small id="scheduleHint" class="hint"></small>
     <div class="box"><div class="between color-caption"><span id="color-label">Payment color</span>
@@ -479,6 +482,21 @@ function editor(p){
   updateAlerts()
   page.scrollTo(0,0)
 }
+function pickStartMonth(){
+  const years=Array.from({length:lastYear-firstYear+1},(_,i)=>`<option>${firstYear+i}</option>`).join('')
+  sheet('Start month',`<label class="start-year">Year<select id="startYear">${years}</select></label>
+    <div class="pickgrid month-picker"></div>`)
+  const year=$('#startYear')
+  year.value=draft.start.slice(0,4)
+  function renderMonths(){
+    $('.month-picker').innerHTML=Array.from({length:12},(_,i)=>{
+      const m=year.value+'-'+pad(i+1)
+      return btn('startMonth:'+m,monthLabel(m),fmt(date(m),{month:'short'}),m===draft.start?'chosen':'')
+    }).join('')
+  }
+  year.onchange=renderMonths
+  renderMonths()
+}
 function updateDay(){
   const d=draft
   $('[data-action=pickDay]').innerHTML=ordinal(d.day)+icon('down',18)
@@ -487,11 +505,10 @@ function updateDay(){
   $('#anchor').hidden=monthly
   let hint=''
   if(monthly){
-    const options=[...new Set([d.start,current(),shift(current(),1)])].sort()
-    $('#first').innerHTML=`<label class="field"><span>Starts</span><select id="start">${options.map(v=>
-      `<option value="${v}" ${v===d.start?'selected':''}>${fmt(date(v),{month:'short',year:'numeric'})}</option>`).join('')}</select></label>`
-    $('#start').onchange=e=>{d.start=e.target.value}
-    if(d.day>28)hint='Uses the last day of shorter months.'
+    $('#start').innerHTML=fmt(date(d.start),{month:'short',year:'numeric'})+icon('down',18)
+    $('#start').setAttribute('aria-label','Starts '+monthLabel(d.start))
+    hint='First due '+fmt(due(d,d.start),{month:'short',day:'numeric',year:'numeric'})+'.'
+    if(d.day>28)hint+=' Uses the last day of shorter months.'
   }else{
     const first=due(d,d.start)
     $('#firstDate').value=isoDate(first)
@@ -565,7 +582,6 @@ function save(){
   home(true);toast(change?'Changes saved':'Payment added')
   if(ask)native.ask()
 }
-const validMonth = m => m>='1900-01' && m<='2199-12'
 function changeMonth(m){
   if(!validMonth(m))return
   month=m;selected=0
@@ -717,6 +733,8 @@ document.addEventListener('click',e=>{
       sheet('Day of the month','<div class="pickgrid">'+Array.from({length:31},(_,i)=>btn('day:'+(i+1),ordinal(i+1),i+1,draft.day===i+1?'chosen':'')).join('')+'</div><p>For shorter months, the last day is used.</p>')
       break
     case 'day':draft.day=n;updateDay();close();break
+    case 'pickStart':pickStartMonth();break
+    case 'startMonth':draft.start=value;updateDay();close();break
     case 'color':draft.color=colors[n];updateColor();break
     case 'pickIcon':
       sheet('Payment icon','<div class="pickgrid iconGrid">'+Object.keys(paths).slice(0,16).map(k=>btn('icon:'+k,k,icon(k,25),k===draft.icon?'chosen':'')).join('')+'</div>')

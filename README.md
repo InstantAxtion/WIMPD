@@ -7,7 +7,7 @@
 ## Tracking bills
 
 - Choose **Add payment**, enter a name and amount per payment in USD, then choose a schedule, color and icon. Swipe the color row to browse 16 colors. Tap a color to select it.
-- **Monthly** uses a day of the month and moves to the last day of shorter months. Existing payments keep this schedule.
+- For **Monthly**, choose a **Due day** and tap **Starts**. Select the year, then tap the month of your first payment. Check the first due date shown below the fields. Shorter months use their last day.
 - **Every 2 weeks** repeats every 14 calendar days from the first due date. Each payment has its own reminders and paid status, even in months with three payments.
 - **Yearly** repeats on the same month and day. February 29 moves to February 28 in non-leap years.
 - Turn on **Reminders** to select multiple alerts. Only **3 days before** is preselected for new payments. Tap any option to add or remove it. Custom lead times can be 1–90 days. Choose a local time and allow Android notifications. The bell shows upcoming reminders.
