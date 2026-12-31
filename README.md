@@ -2,7 +2,7 @@
 
 **When Is My Next Payment Due?** A monthly payment tracker for Android 8.0 and newer. It works offline and stores payment details on the device. The APK requires an up-to-date Android System WebView.
 
-[Download the latest WIMPD.apk](https://github.com/InstantAxtion/WIMPD/releases/latest/download/WIMPD.apk) while signed in to an account with access to this repository. Android may ask you to allow installation from your browser. For updates, install the APK over the previous version. Uninstalling the app or clearing its storage deletes all payment data.
+[Download the latest WIMPD.apk](https://github.com/InstantAxtion/WIMPD/raw/refs/heads/main/downloads/WIMPD.apk) while signed in to an account with access to this repository. Android may ask you to allow installation from your browser. For updates, install the APK over the previous version. Uninstalling the app or clearing its storage deletes all payment data.
 
 ## Tracking bills
 
@@ -20,6 +20,6 @@ Use a Linux shell with JDK 17 on PATH and the Android SDK with platform 35 and b
     ./tests/run.sh
     ./build.sh
 
-The build uses SDK tools directly. It writes build/WIMPD.apk and verifies the signature. By default the script creates a local debug signing key. For a release set WIMPD_KEYSTORE and WIMPD_PASSWORD to point to the original private signing key and its password. Keep these outside source control. Increment versionCode and versionName in app/src/main/AndroidManifest.xml before releasing an update.
+The build uses SDK tools directly. It writes build/WIMPD.apk and verifies the signature. By default the script creates a local debug signing key. For a release set WIMPD_KEYSTORE and WIMPD_PASSWORD to point to the original private signing key and its password. Keep these outside source control. Increment versionCode and versionName in app/src/main/AndroidManifest.xml before releasing an update. After testing the signed release, replace downloads/WIMPD.apk so the direct link continues to serve the latest build.
 
 The app loads only its packaged HTML, JS, CSS and DM Sans font. Android handles storage, scheduling and notifications. The optional interface tests run with Python Playwright and Chromium via python tests/ui.py. The font license is in app/src/main/assets/OFL.txt.

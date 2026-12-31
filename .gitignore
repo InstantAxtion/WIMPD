@@ -7,3 +7,4 @@ local.properties
 *.apk
 *.idsig
 .env
+!/downloads/WIMPD.apk
