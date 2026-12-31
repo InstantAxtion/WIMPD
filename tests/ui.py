@@ -116,6 +116,8 @@ def check(page):
     page.get_by_label("Mark paid").click()
     click("paid")
     assert page.get_by_text("Tuition", exact=True).is_visible()
+    assert page.locator(".hero .label").inner_text() == "Most recently paid first"
+    assert page.locator(".item small").first.inner_text() == "Paid Jan 12, 2026"
     click("view")
     swipe(page, ".week")
     click("pending")
@@ -164,7 +166,9 @@ def check(page):
     page.get_by_label("Mark paid").click()
     assert bills.count() == 2
     click("paid")
-    assert bills.count() == 1 and "Jan 15" in bills.first.inner_text()
+    assert bills.count() == 1 and "Paid Jan 12, 2026" in bills.first.inner_text()
+    assert page.locator('[data-action="select:12"] i').count() == 1
+    assert page.locator('[data-action="select:15"] i').count() == 0
     click("pending")
     swipe(page, ".week")
     assert bills.count() == 2 and "Feb 12" in bills.first.inner_text()
@@ -194,6 +198,9 @@ def check(page):
           const issues = [...document.querySelectorAll(targets)].filter(e=>
             e.clientWidth && e.scrollWidth > e.clientWidth + 2).map(e=>e.className)
           const active = document.querySelector('#overlay:not([hidden])') || document.querySelector('main')
+          for(const button of active.querySelectorAll('.primary, .secondary')) {
+            if(button.clientHeight && button.scrollHeight > button.clientHeight + 2) issues.push(button.dataset.action)
+          }
           const bottom = document.querySelector('footer')
           if(bottom && getComputedStyle(bottom).position==='fixed' &&
             bottom.getBoundingClientRect().top < document.querySelector('main').getBoundingClientRect().bottom-1) issues.push('footer')
@@ -225,6 +232,16 @@ def check(page):
         page.evaluate("changeMonth('2026-09')")
         fits()
         page.evaluate("calendar=false;home(true)")
+        click("paid")
+        fits()
+        page.locator(".item").first.click()
+        fits()
+        click("editPaidDate")
+        fits()
+        page.keyboard.press("Escape")
+        assert page.get_by_label("Mark unpaid").is_visible()
+        click("close")
+        click("pending")
         click("add")
         click("pickStart")
         fits()

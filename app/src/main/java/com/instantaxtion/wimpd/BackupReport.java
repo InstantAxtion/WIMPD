@@ -62,6 +62,7 @@ final class BackupReport {
         final int color;
         final LocalDate next;
         final List<LocalDate> history = new ArrayList<>();
+        final List<String> undated = new ArrayList<>();
 
         Bill(JSONObject p) throws JSONException {
             payment = p;
@@ -74,12 +75,18 @@ final class BackupReport {
             schedule = repeat + "   •   From " + Schedule.due(rule.start, rule.day).format(DATE);
             Set<String> paid = new HashSet<>();
             JSONArray keys = p.getJSONArray("paid");
+            JSONObject dates = p.optJSONObject("paidAt");
             for (int i = 0; i < keys.length(); i++) {
                 String key = keys.getString(i);
                 paid.add(key);
-                history.add(key.length() == 10 ? LocalDate.parse(key) : Schedule.due(YearMonth.parse(key), rule.day));
+                if (dates != null && dates.has(key)) {
+                    history.add(LocalDate.parse(dates.getJSONObject(key).getString("date")));
+                } else {
+                    undated.add(key);
+                }
             }
             history.sort(Collections.reverseOrder());
+            undated.sort(Collections.reverseOrder());
             next = firstUnpaid(rule, paid);
             if (!p.getBoolean("enabled")) {
                 reminders = "Reminders off";
@@ -115,7 +122,7 @@ final class BackupReport {
         section("Payment schedule", "NEXT UNPAID DATES");
         for (Bill bill : bills) drawBill(bill);
         if (data.paidCount > 0) {
-            section("Paid history", "DUE DATES MARKED PAID");
+            section("Paid history", "PAYMENT DATES BY BILL");
             for (Bill bill : bills) {
                 // Bound each block so even years of biweekly payments paginate cleanly.
                 for (int i = 0; i < bill.history.size(); i += 24) {
@@ -124,6 +131,10 @@ final class BackupReport {
                         dates.add(bill.history.get(j).format(DATE));
                     }
                     note(bill, String.join("    /    ", dates), "Paid history");
+                }
+                for (int i = 0; i < bill.undated.size(); i += 24) {
+                    List<String> keys = bill.undated.subList(i, Math.min(i + 24, bill.undated.size()));
+                    note(bill, "Payment date not recorded for installments " + String.join(", ", keys), "Paid history");
                 }
             }
         }

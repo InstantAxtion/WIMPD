@@ -104,6 +104,12 @@ function repeatLabel(p){
   return 'Monthly on the '+ordinal(p.day)
 }
 const paid = (p,m) => p.paid.includes(m)
+// Keep the local payment day even after travel. The timestamp orders payments on the same day.
+// Older versions recorded only the installment key in paid[].
+const paidDate = (p,key) => p.paidAt?.[key]?.date
+const localDate = day => date(day.slice(0,7),+day.slice(8))
+const fullDate = d => fmt(d,{month:'short',day:'numeric',year:'numeric'})
+const paidLabel = day => day ? 'Paid '+fullDate(localDate(day)) : 'Date not recorded'
 let payments = JSON.parse(native ? native.read() : localStorage.getItem('payments')||'[]')
 let month=current(), showPaid=false, calendar=false, selected=0, draft=null, detail=null, screen='home'
 let detailKey=''
@@ -153,10 +159,11 @@ function status(p,m){
 }
 function item(p,m,sub,meta){
   const [text,tone]=status(p,m)
-  const dateText='Due '+displayDate(due(p,m))
+  const done=paid(p,m)
+  const dateText=done?paidLabel(paidDate(p,m)):'Due '+displayDate(due(p,m))
   return btn('detail:'+p.id+':'+m, p.name+', '+money(p.cents)+', '+dateText+', '+(sub||text),`${symbol(p)}
     <span class="grow"><span class="name">${escapeText(p.name)}</span>
-    <small>${sub||(dateText+(p.enabled?icon('bell',13):''))}</small></span>
+    <small>${sub||(dateText+(p.enabled&&!done?icon('bell',13):''))}</small></span>
     <span class="price end">${money(p.cents)}<small class="${meta?'soon':tone}">${meta||text}</small></span>`,'item row'+(money(p.cents).length>10||document.documentElement.classList.contains('large')?' wide':''))
 }
 function empty(title,hint){
@@ -184,6 +191,7 @@ function updateBanner(){
 }
 // Keep the installed release first so the history also works offline.
 const releases=[
+  ['1.3.6','Payment dates','Paid history shows your most recent payments first. Tap a paid bill to add a missing payment date or correct one.'],
   ['1.3.5','Update history','You can now browse past updates in Settings, even offline.'],
   ['1.3.4','Future start dates','Choose any starting month and year for a monthly payment. Check its first due date before saving.'],
   ['1.3.3','Softer dark mode','The banner, buttons and save confirmations use darker, softer colors.'],
@@ -298,25 +306,30 @@ function paymentLists(m=month){
   for(const p of payments){
     if(calendar){
       for(const key of occurrences(p,m)){
-        const rows=paid(p,key)?history:toPay
-        rows.push({p,key,when:due(p,key)})
+        if(!paid(p,key))toPay.push({p,key,when:due(p,key)})
       }
     }else{
       const key=nextUnpaid(p)
       toPay.push({p,key,when:due(p,key)})
-      for(const k of p.paid){
-        if(occurrences(p,k.slice(0,7)).includes(k))history.push({p,key:k,when:due(p,k)})
-      }
+    }
+    for(const key of p.paid){
+      const day=paidDate(p,key)
+      if(calendar && day?.slice(0,7)!==m)continue
+      if(!occurrences(p,key.slice(0,7)).includes(key))continue
+      history.push({p,key,when:day?localDate(day):null,recorded:p.paidAt?.[key]?.recorded||0})
     }
   }
   toPay.sort((a,b)=>a.when-b.when)
-  history.sort((a,b)=>calendar?a.when-b.when:b.when-a.when)
+  history.sort((a,b)=>{
+    if(!a.when || !b.when)return a.when?-1:b.when?1:due(b.p,b.key)-due(a.p,a.key)
+    return b.when-a.when || b.recorded-a.recorded
+  })
   return {toPay,history}
 }
 function scheduleHeading(){
   if(!calendar)return `<h1>${showPaid?'Paid history':'All payments'}</h1>
-    <div class="label">${icon('calendar',16)}${showPaid?'Latest due first':'Soonest due first'}</div>`
-  return `<div class="label">${icon('calendar',16)} Payment schedule</div>
+    <div class="label">${icon(showPaid?'check':'calendar',16)}${showPaid?'Most recently paid first':'Soonest due first'}</div>`
+  return `<div class="label">${icon('calendar',16)} ${showPaid?'Paid history':'Payment schedule'}</div>
     <h1>${fmt(date(month),{month:'long'})} <span>${month.slice(0,4)}</span></h1>
     <div class="month-tools">
     ${month===current()?'Swipe to change month':btn('today','This month','Today','today')}</div>`
@@ -331,8 +344,9 @@ function home(reset=false){
   if(!rows.length){
     if(selected) missing='<p>No '+(showPaid?'paid':'unpaid')+' bills on this day.</p>'
     else if(!payments.length) missing=empty('No payments yet','Add your first payment to track due dates and reminders.')
+    else if(showPaid && calendar) missing=empty('No payments recorded this month','Payments without a recorded date appear in list view.')
     else if(showPaid) missing=empty('No paid bills yet','Tap a payment and mark it paid to see it here.')
-    else if(!history.length) missing=empty('Nothing scheduled','There are no payments for '+monthLabel(month)+'.')
+    else if(!payments.some(p=>occurrences(p,month).length)) missing=empty('Nothing scheduled','There are no payments for '+monthLabel(month)+'.')
     else missing=empty('All paid up','You’ve covered every payment for '+monthLabel(month)+'.')
   }
   page.innerHTML=`<header class="app-header">
@@ -362,17 +376,41 @@ function home(reset=false){
 function showDetails(p,m){
   detail=p
   detailKey=m
+  const done=paid(p,m), day=paidDate(p,m)
   const [text,tone]=status(p,m)
   const reminders=p.enabled?p.alerts.map(leadName).join(', ')+' at '+clock(p.time):'Off'
   const line=(key,value)=>`<div class="between"><span class="muted">${key}</span><span class="end">${value}</span></div>`
   sheet(p.name,`<div class="row">${symbol(p)}<span class="money" style="font-size:28px;overflow-wrap:anywhere">${money(p.cents)}</span></div>
     <div class="details">
-    ${line('Due date',fmt(due(p,m),{month:'short',day:'numeric',year:'numeric'}))}
+    ${done?line('Paid on',btn('editPaidDate',day?'Change payment date, '+fullDate(localDate(day)):'Add payment date',
+      (day?fullDate(localDate(day)):'Add date')+icon('edit',16),'link paid-date'))+
+      line('Installment',m.length===10?fullDate(due(p,m)):monthLabel(m)):line('Due date',fullDate(due(p,m)))}
     ${line('Status','<span class="'+tone+'">'+text+'</span>')}
     ${line('Repeats',repeatLabel(p))}
     ${line('Reminders',reminders)}</div>
-    ${btn('toggle:'+m,paid(p,m)?'Mark unpaid':'Mark paid',icon('check')+(paid(p,m)?'Mark unpaid':'Mark paid'),'primary')}
+    ${btn('toggle:'+m,done?'Mark unpaid':'Mark paid',icon('check')+(done?'Mark unpaid':'Mark paid'),'primary')}
     <div class="row">${btn('edit','Edit payment',icon('edit',18)+'Edit','secondary')+btn('remove','Delete payment',icon('trash',18)+'Delete','secondary danger')}</div>`)
+}
+function editPaidDate(){
+  const day=paidDate(detail,detailKey)
+  sheet('Payment date',`<p>When did you pay ${escapeText(detail.name)}?</p>
+    <input type="date" id="paidDate" aria-label="Payment date" min="${firstYear}-01-01"
+      max="${isoDate(new Date())}" value="${escapeText(day||'')}" required>
+    <div class="row">${btn('back','Cancel','Cancel','secondary')+btn('savePaidDate','Save date','Save','primary')}</div>`)
+}
+function setPaymentDate(day){
+  const key=detailKey, was=paid(detail,key)
+  const paidAt={...detail.paidAt}
+  const keys=detail.paid.filter(k=>k!==key)
+  if(day){
+    keys.push(key)
+    paidAt[key]={date:day,recorded:paidAt[key]?.recorded||Date.now()}
+  }else delete paidAt[key]
+  if(!persist(payments.map(p=>p===detail?{...p,paid:keys,paidAt}:p)))return
+  if(calendar && was && day){month=day.slice(0,7);selected=0}
+  if(screen==='reminders')reminders()
+  else home()
+  toast(day?paidLabel(day):'Marked unpaid')
 }
 let inboxOpen=false
 function delivered(){
@@ -395,7 +433,7 @@ function receivedRows(entries){
   return entries.map(({p,key,posted})=>{
     const when=new Date(posted)
     const time=when.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})
-    return item(p,key,displayDate(when)+' · '+time,'Due '+displayDate(due(p,key)))
+    return item(p,key,displayDate(when)+' · '+time,paid(p,key)?'':'Due '+displayDate(due(p,key)))
   }).join('')||empty('No reminders received','Your reminders will appear here after Android sends them.')
 }
 function upcomingRows(){
@@ -594,9 +632,15 @@ function save(){
   d.time=time||'09:00'
   if(detail && (detail.frequency==='biweekly')!==(d.frequency==='biweekly')){
     // Carry paid status over only when the same date is still scheduled.
-    d.paid=detail.paid.map(key=>isoDate(due(detail,key))).filter(day=>
-      occurrences(d,day.slice(0,7)).some(key=>isoDate(due(d,key))===day))
-      .map(day=>d.frequency==='biweekly'?day:day.slice(0,7))
+    d.paid=[]
+    d.paidAt={}
+    for(const key of detail.paid){
+      const day=isoDate(due(detail,key))
+      const match=occurrences(d,day.slice(0,7)).find(k=>isoDate(due(d,k))===day)
+      if(!match)continue
+      d.paid.push(match)
+      if(detail.paidAt?.[key])d.paidAt[match]=detail.paidAt[key]
+    }
   }
   const next=detail?payments.map(p=>p.id===d.id?d:p):payments.concat(d)
   const ask=d.enabled&&!allowed()
@@ -605,6 +649,7 @@ function save(){
   if(!occurrences(d,month).length)month=d.start
   selected=0
   showPaid=!!detail && occurrences(d,month).includes(detailKey) && paid(d,detailKey)
+  if(calendar && showPaid && paidDate(d,detailKey))month=paidDate(d,detailKey).slice(0,7)
   const change=!!detail
   home(true);toast(change?'Changes saved':'Payment added')
   if(ask)native.ask()
@@ -684,6 +729,7 @@ function bindMonthSwipe(){
 function goBack(){
   const changes=$('.changes[open]')
   if(changes) changes.open=false
+  else if($('#paidDate'))showDetails(detail,detailKey)
   else if(!overlay.hidden) close()
   else if(screen!=='home') home(true)
   else if(selected){selected=0;home()}
@@ -740,14 +786,12 @@ document.addEventListener('click',e=>{
     case 'received':case 'upcoming':reminders(action==='received');page.scrollTo(0,0);break
     case 'enable':if(native)native.ask();break
     case 'detail':showDetails(payments.find(p=>p.id===value),m);break
-    case 'toggle':{
-      const label=displayDate(due(detail,value))
-      const was=paid(detail,value)
-      const months=was?detail.paid.filter(v=>v!==value):detail.paid.concat(value)
-      if(persist(payments.map(p=>p===detail?{...p,paid:months}:p))){
-        close();if(screen==='reminders')reminders();else home()
-        toast(was?'Marked unpaid':'Marked paid for '+label)
-      }
+    case 'toggle':setPaymentDate(paid(detail,value)?null:isoDate(new Date()));break
+    case 'editPaidDate':editPaidDate();break
+    case 'savePaidDate':{
+      const input=$('#paidDate')
+      if(!input.validity.valid)return toast('Choose today or an earlier date')
+      setPaymentDate(input.value)
       break
     }
     case 'edit':editor(detail);break

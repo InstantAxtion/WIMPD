@@ -58,8 +58,22 @@ def check(page):
     assert page.get_by_text("Due Jan 30, 2027").is_visible()
     click("paid")
     assert names() == ["Phone bill", "Car loan", "Insurance"]
+    assert page.locator(".item .grow small").all_inner_texts() == [
+        "Paid Dec 30, 2026", "Date not recorded", "Date not recorded"]
+    assert not page.get_by_role("button", name="Due", exact=False).count()
+    # Fill in a legacy payment without changing the installment or its paid status.
+    page.get_by_text("Insurance", exact=True).click()
+    click("editPaidDate")
+    assert page.locator("#paidDate").input_value() == ""
+    page.fill("#paidDate", "2027-01-02")
+    click("savePaidDate")
+    assert page.locator("#paidDate").is_visible()
+    page.fill("#paidDate", "2026-11-05")
+    click("savePaidDate")
+    assert names() == ["Phone bill", "Insurance", "Car loan"]
     page.get_by_text("Phone bill", exact=True).click()
     page.get_by_label("Mark unpaid").click()
+    assert page.evaluate("!payments.find(p=>p.id==='phone').paidAt['2026-12']")
     click("pending")
     assert names() == expected
     click("settings")
@@ -80,6 +94,10 @@ def check(page):
     assert page.evaluate("payments.length") == 0
     click("applyBackup")
     assert names() == expected
+    click("paid")
+    assert names() == ["Insurance", "Car loan"]
+    assert page.get_by_text("Paid Nov 5, 2026").is_visible()
+    click("pending")
     page.evaluate("""() => {
         localStorage.inbox=JSON.stringify([{id:'phone',key:'2026-12',posted:Date.now(),unread:true}])
         onInboxChanged()
@@ -135,6 +153,40 @@ def check(page):
     click("reminders")
     click("upcoming")
     assert "Apr 28, 2027" in loan.inner_text()
+    click("back")
+
+    # Pay a future bill early, then an overdue bill later the same day.
+    page.evaluate("calendar=false;home(true)")
+    page.get_by_text("Rent", exact=True).click()
+    page.get_by_label("Mark paid").click()
+    page.clock.set_fixed_time("2026-12-30T19:00:00Z")
+    page.get_by_text("Internet", exact=True).click()
+    page.get_by_label("Mark paid").click()
+    page.reload()
+    click("paid")
+    assert names() == ["Internet", "Rent", "Insurance", "Car loan"]
+    assert page.get_by_text("Paid Dec 30, 2026").count() == 2
+    click("view")
+    click("select:30")
+    assert names() == ["Internet", "Rent"]
+    page.get_by_text("Internet", exact=True).click()
+    assert "Due date" not in page.locator(".details").inner_text()
+    click("editPaidDate")
+    assert page.locator("#paidDate").input_value() == "2026-12-30"
+    page.fill("#paidDate", "2026-11-03")
+    click("savePaidDate")
+    assert page.locator("h1").inner_text() == "November 2026"
+    assert names() == ["Insurance", "Internet"]
+    click("view")
+    assert names() == ["Rent", "Insurance", "Internet", "Car loan"]
+    page.get_by_text("Rent", exact=True).click()
+    click("edit")
+    page.select_option("#frequency", "biweekly")
+    page.locator("footer .primary").click()
+    page.reload()
+    click("paid")
+    assert "Paid Dec 30, 2026" in page.locator(".item").filter(has_text="Rent").inner_text()
+    assert page.evaluate("payments.find(p=>p.id==='home').paidAt['2027-01-01'].date") == "2026-12-30"
     assert not errors, errors
     print("Ordering, calendar, paid history, backups, unread badge and future monthly starts passed")
 

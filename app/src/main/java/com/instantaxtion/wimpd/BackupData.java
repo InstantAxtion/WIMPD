@@ -89,12 +89,26 @@ final class BackupData {
                 reminders++;
             }
             JSONArray paid = p.getJSONArray("paid");
+            Set<String> paidKeys = new HashSet<>();
             paidCount += paid.length();
             for (int j = 0; j < paid.length(); j++) {
                 String key = paid.getString(j);
                 require(paid.get(j) instanceof String && key.matches("[0-9]{4}-[0-9]{2}(-[0-9]{2})?"));
                 if (frequency.equals("biweekly")) LocalDate.parse(key);
                 else YearMonth.parse(key);
+                paidKeys.add(key);
+            }
+            // Older backups have installment keys only. Never infer when a bill was paid.
+            if (p.has("paidAt")) {
+                JSONObject dates = p.getJSONObject("paidAt");
+                for (Iterator<String> it = dates.keys(); it.hasNext();) {
+                    String key = it.next();
+                    require(paidKeys.contains(key));
+                    JSONObject entry = dates.getJSONObject(key);
+                    LocalDate date = LocalDate.parse(text(entry, "date"));
+                    require(date.getYear() >= 1900 && date.getYear() <= 2199);
+                    number(entry.get("recorded"), 1, 253402300799999L);
+                }
             }
         }
         for (int i = 0; i < inbox.length(); i++) {

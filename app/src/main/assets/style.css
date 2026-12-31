@@ -116,6 +116,7 @@ footer{padding:15px var(--pad) 19px;position:fixed;bottom:0;left:0;right:0;backg
 .details{margin:16px 0 22px}
 .details>div{padding:13px 0;border-bottom:1px solid var(--line);font-size:0.875rem}
 .details .end{max-width:63%}
+.paid-date{display:flex;align-items:center;gap:8px;min-height:48px;margin:-10px 0;text-align:right}
 #toast{position:fixed;z-index:6;bottom:94px;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;text-align:center;padding:12px 17px;background:#403338;color:var(--text);border:1px solid #725358;border-radius:14px;font-size:0.875rem;font-weight:650;box-shadow:0 4px 20px #0005;pointer-events:none}
 #toast:empty{display:none}
 .field,.box{display:block;margin-bottom:17px}
@@ -193,6 +194,7 @@ select{padding-inline:10px}
 .large .week,.large .pickgrid{grid-template-columns:repeat(7,minmax(0,1fr))}
 .large .iconGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
 .large .sheet .secondary{min-height:54px;height:auto;flex-wrap:wrap}
+.large .sheet .primary{min-height:54px;height:auto;padding:8px;font-size:.875rem;overflow-wrap:anywhere}
 .large .time{width:100%}
 .large .divider,.large header{flex-wrap:wrap}
 .large .sheet .money{font-size:1.3rem!important}
