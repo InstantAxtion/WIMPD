@@ -43,7 +43,30 @@ const paths = {
 const icon = (name,size=22) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`
 const btn = (key,label,body,cls='') => `<button type="button" class="${cls}" data-action="${key}" aria-label="${escapeText(label)}">${body}</button>`
 const symbol = p => `<span class="symbol" style="--color:${p.color};--tint:${p.color}22">${icon(p.icon,24)}</span>`
-const logo = `<svg width="36" height="36" viewBox="0 0 40 40"><rect transform="rotate(-18 19 18)" x="2" y="5" width="33" height="25" rx="5" fill="#8159ff"/><g transform="rotate(8 20 21)"><rect x="4" y="10" width="34" height="25" rx="5" fill="#c2adff"/><path d="M14 22l5 5 9-10" fill="none" stroke="#191528" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`
+const logo = `<svg width="36" height="36" viewBox="0 0 100 100" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="wimpd-sky" gradientUnits="userSpaceOnUse" x1="34" y1="-5" x2="62" y2="113"><stop offset="0" stop-color="#41142D"/><stop offset="0.5" stop-color="#B1324A"/><stop offset="1" stop-color="#FF7556"/></linearGradient>
+      <linearGradient id="wimpd-face" x1=".25" x2=".7" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#FFDFB2"/></linearGradient>
+      <linearGradient id="wimpd-tint" x1="0" x2="1" y1=".4" y2=".6"><stop offset="0" stop-color="#FFDFB2"/><stop offset="0.5" stop-color="#FFB16B"/><stop offset="1" stop-color="#FF7556"/></linearGradient>
+      <linearGradient id="wimpd-ink" x1="0" x2="1" y1=".45" y2=".55"><stop offset="0" stop-color="#FFB16B"/><stop offset="0.5" stop-color="#FF7556"/><stop offset="1" stop-color="#B1324A"/></linearGradient>
+      <clipPath id="wimpd-cut"><rect x=".5" y=".5" width="99" height="99" rx="23"/></clipPath>
+    </defs>
+    <g clip-path="url(#wimpd-cut)">
+      <g class="sky">
+        <path fill="url(#wimpd-sky)" d="M-25 -25H125V125H-25Z"/>
+        <path fill="#FFB16B" opacity=".12" d="M-25 81Q26 23 125 9V-25H-25Z"/>
+        <path fill="#41142D" opacity=".35" d="M-25 63Q33 107 125 44V125H-25Z"/>
+        <path fill="#41142D" opacity=".46" d="M-25 73Q45 115 125 54V125H-25Z"/>
+      </g>
+      <g class="symbol" style="filter:drop-shadow(0 2px 2.6px #0a061b4d)">
+      <path fill="url(#wimpd-ink)" d="M19 41H81V68Q81 80 69 80H31Q19 80 19 68Z"/>
+      <path fill="url(#wimpd-face)" fill-rule="evenodd" d="M19 39H81V64Q81 76 69 76H31Q19 76 19 64Z
+        M33 57Q31 54 34 52Q36 50 39 52L46 59L61 44Q64 42 66 44Q69 47 66 50L49 67Q46 70 43 67Z"/>
+      <path fill="url(#wimpd-tint)" d="M19 39V35Q19 23 31 23H69Q81 23 81 35V39Z"/>
+      <path fill="#fff" d="M31 21A4 4 0 0 1 39 21V30A4 4 0 0 1 31 30ZM61 21A4 4 0 0 1 69 21V30A4 4 0 0 1 61 30Z"/></g>
+    </g>
+    <rect class="rim" x=".5" y=".5" width="99" height="99" rx="23" fill="none" stroke="white" stroke-opacity=".21"/>
+  </svg>`;
 const pad = n => String(n).padStart(2,'0')
 const monthOf = d => d.getFullYear()+'-'+pad(d.getMonth()+1)
 const current = () => monthOf(new Date())
