@@ -58,7 +58,7 @@ const logo = `<svg width="36" height="36" viewBox="0 0 100 100" aria-hidden="tru
         <path fill="#41142D" opacity=".35" d="M-25 63Q33 107 125 44V125H-25Z"/>
         <path fill="#41142D" opacity=".46" d="M-25 73Q45 115 125 54V125H-25Z"/>
       </g>
-      <g class="symbol" style="filter:drop-shadow(0 2px 2.6px #0a061b4d)">
+      <g style="filter:drop-shadow(0 2px 2.6px #0a061b4d)">
       <path fill="url(#wimpd-ink)" d="M19 41H81V68Q81 80 69 80H31Q19 80 19 68Z"/>
       <path fill="url(#wimpd-face)" fill-rule="evenodd" d="M19 39H81V64Q81 76 69 76H31Q19 76 19 64Z
         M33 57Q31 54 34 52Q36 50 39 52L46 59L61 44Q64 42 66 44Q69 47 66 50L49 67Q46 70 43 67Z"/>
@@ -182,7 +182,7 @@ function updateBanner(){
 }
 let backupBusy=false
 function settings(){
-  const version=native?native.version():'1.3.0'
+  const version=native?native.version():'1.3.1'
   sheet('Settings',`<section class="preferences">
     <h3>PDF backup</h3>
     <p>Save your payments, history and reminders in one PDF. Keep the original to restore after reinstalling. Anyone with the file can read it.</p>
